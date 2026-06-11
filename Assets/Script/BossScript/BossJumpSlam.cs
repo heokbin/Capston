@@ -1,0 +1,367 @@
+using UnityEngine;
+
+/// <summary>
+/// 보스 2번 커맨드: 높이 점프한 뒤 플레이어 위치로 천천히 낙하
+/// </summary>
+[RequireComponent(typeof(Rigidbody2D))]
+public class BossJumpSlam : MonoBehaviour
+{
+    [SerializeField] private KeyCode _commandKey = KeyCode.Alpha2;
+    [SerializeField] private float _jumpHeight = 5f;
+    [SerializeField] private float _riseDuration = 0.45f;
+    [SerializeField] private float _fallSpeed = 6f;
+    [SerializeField] private float _recoveryDuration = 0.25f;
+    [SerializeField] private float _commandCooldown = 1f;
+    [SerializeField] private SpriteRenderer _spriteRenderer;
+    [SerializeField] private Sprite[] _riseFrames;
+    [SerializeField] private float _riseFrameRate = 12f;
+    [SerializeField] private float _impactShakeDuration = 0.25f;
+    [SerializeField] private float _impactShakeMagnitude = 0.28f;
+    [SerializeField] private BossGroundSpikeSpawner _groundSpikeSpawner;
+
+    private enum AttackState
+    {
+        Idle,
+        Rise,
+        Fall,
+        Recovery
+    }
+
+    private Rigidbody2D _rigid;
+    private BossController _bossController;
+    private CameraFollow _cameraFollow;
+    private Transform _target;
+    private AttackState _state;
+    private float _stateStartTime;
+    private float _stateEndTime;
+    private float _nextCommandTime;
+    private Vector2 _riseStart;
+    private Vector2 _apexPosition;
+    private Vector2 _fallStart;
+    private Vector2 _landingPosition;
+    private float _nextImpactShakeTime;
+    private bool _groundImpactTriggered;
+
+    public bool IsCommandActive => _state != AttackState.Idle;
+
+    public bool TryStartAttack()
+    {
+        return StartAttack();
+    }
+
+    private void Awake()
+    {
+        _rigid = GetComponent<Rigidbody2D>();
+        _bossController = GetComponent<BossController>();
+        if (_spriteRenderer == null)
+        {
+            _spriteRenderer = GetComponent<SpriteRenderer>();
+        }
+
+        if (_groundSpikeSpawner == null)
+        {
+            _groundSpikeSpawner = GetComponent<BossGroundSpikeSpawner>();
+        }
+
+        var mainCamera = Camera.main;
+        if (mainCamera != null)
+        {
+            _cameraFollow = mainCamera.GetComponent<CameraFollow>();
+        }
+
+        if (_cameraFollow == null)
+        {
+            _cameraFollow = FindFirstObjectByType<CameraFollow>();
+        }
+
+        if (_rigid == null)
+        {
+            _rigid = gameObject.AddComponent<Rigidbody2D>();
+            _rigid.bodyType = RigidbodyType2D.Dynamic;
+            _rigid.mass = 1000f;
+            _rigid.gravityScale = 1f;
+            _rigid.linearDamping = 8f;
+            _rigid.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+            _rigid.constraints = RigidbodyConstraints2D.FreezeRotation;
+        }
+
+        var player = GameObject.Find("Player");
+        if (player != null)
+        {
+            _target = player.transform;
+        }
+    }
+
+    private void LateUpdate()
+    {
+        UpdateAttackSprite();
+    }
+
+    private void Update()
+    {
+        if (Input.GetKeyDown(_commandKey) || Input.GetKeyDown(KeyCode.Keypad2))
+        {
+            StartAttack();
+        }
+    }
+
+    private void FixedUpdate()
+    {
+        switch (_state)
+        {
+            case AttackState.Rise:
+                UpdateRise();
+                break;
+            case AttackState.Fall:
+                UpdateFall();
+                break;
+            case AttackState.Recovery:
+                UpdateRecovery();
+                break;
+        }
+    }
+
+    private bool StartAttack()
+    {
+        if (_target == null || _rigid == null || _state != AttackState.Idle)
+        {
+            return false;
+        }
+
+        if (Time.time < _nextCommandTime)
+        {
+            return false;
+        }
+
+        _riseStart = _rigid.position;
+        _apexPosition = _riseStart + Vector2.up * _jumpHeight;
+        _bossController?.FaceTarget(_target);
+        _nextImpactShakeTime = 0f;
+        _groundImpactTriggered = false;
+        StartState(AttackState.Rise, _riseDuration);
+        StopVelocity();
+        return true;
+    }
+
+    private void UpdateRise()
+    {
+        if (Time.time >= _stateEndTime)
+        {
+            StartFall();
+            return;
+        }
+
+        var t = GetStateProgress(_riseDuration);
+        var easedT = Mathf.SmoothStep(0f, 1f, t);
+        _rigid.MovePosition(Vector2.Lerp(_riseStart, _apexPosition, easedT));
+        StopVelocity();
+    }
+
+    private void StartFall()
+    {
+        _fallStart = _rigid.position;
+        _landingPosition = new Vector2(_target.position.x, _riseStart.y);
+        _bossController?.FaceDirection(_landingPosition.x - _fallStart.x);
+        StartState(AttackState.Fall, float.PositiveInfinity);
+        StopVelocity();
+    }
+
+    private void UpdateFall()
+    {
+        var nextPosition = Vector2.MoveTowards(
+            _rigid.position,
+            _landingPosition,
+            Mathf.Max(0.01f, _fallSpeed) * Time.fixedDeltaTime
+        );
+
+        _rigid.MovePosition(nextPosition);
+        StopVelocity();
+
+        if (Vector2.Distance(nextPosition, _landingPosition) <= 0.001f)
+        {
+            _rigid.MovePosition(_landingPosition);
+            TriggerGroundImpactEffects();
+            StartState(AttackState.Recovery, _recoveryDuration);
+            StopVelocity();
+        }
+    }
+
+    private void UpdateRecovery()
+    {
+        StopVelocity();
+
+        if (Time.time < _stateEndTime)
+        {
+            return;
+        }
+
+        _state = AttackState.Idle;
+        _nextCommandTime = Time.time + _commandCooldown;
+    }
+
+    private void StartState(AttackState nextState, float duration)
+    {
+        _state = nextState;
+        _stateStartTime = Time.time;
+        _stateEndTime = Time.time + Mathf.Max(0.001f, duration);
+    }
+
+    private float GetStateProgress(float duration)
+    {
+        if (duration <= 0f)
+        {
+            return 1f;
+        }
+
+        return Mathf.Clamp01((Time.time - _stateStartTime) / duration);
+    }
+
+    private void StopVelocity()
+    {
+        if (_rigid == null)
+        {
+            return;
+        }
+
+        _rigid.linearVelocity = Vector2.zero;
+    }
+
+    private void OnCollisionEnter2D(Collision2D collision)
+    {
+        TryShakeOnEnvironmentCollision(collision);
+    }
+
+    private void OnCollisionStay2D(Collision2D collision)
+    {
+        TryShakeOnEnvironmentCollision(collision);
+    }
+
+    private void TryShakeOnEnvironmentCollision(Collision2D collision)
+    {
+        if (_state != AttackState.Rise && _state != AttackState.Fall)
+        {
+            return;
+        }
+
+        if (collision.collider == null || IsTargetCollider(collision.collider))
+        {
+            return;
+        }
+
+        if (!HasRelevantImpactNormal(collision))
+        {
+            return;
+        }
+
+        if (_state == AttackState.Fall && HasGroundImpactNormal(collision))
+        {
+            TriggerGroundImpactEffects();
+            return;
+        }
+
+        TriggerImpactShake();
+    }
+
+    private bool IsTargetCollider(Collider2D collider)
+    {
+        return _target != null && collider.transform.IsChildOf(_target);
+    }
+
+    private bool HasRelevantImpactNormal(Collision2D collision)
+    {
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            var normal = collision.GetContact(i).normal;
+            var hitWall = Mathf.Abs(normal.x) > 0.5f;
+            var hitGroundOrCeiling = Mathf.Abs(normal.y) > 0.5f;
+
+            if (_state == AttackState.Rise && hitWall)
+            {
+                return true;
+            }
+
+            if (_state == AttackState.Fall && (hitWall || hitGroundOrCeiling))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HasGroundImpactNormal(Collision2D collision)
+    {
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            if (collision.GetContact(i).normal.y > 0.5f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void TriggerImpactShake()
+    {
+        if (_cameraFollow == null || Time.time < _nextImpactShakeTime)
+        {
+            return;
+        }
+
+        _cameraFollow.Shake(_impactShakeDuration, _impactShakeMagnitude);
+        _nextImpactShakeTime = Time.time + _impactShakeDuration;
+    }
+
+    private void TriggerGroundImpactEffects()
+    {
+        if (_groundImpactTriggered)
+        {
+            return;
+        }
+
+        _groundImpactTriggered = true;
+        TriggerImpactShake();
+
+        if (_groundSpikeSpawner != null)
+        {
+            _groundSpikeSpawner.SpawnSpikes();
+        }
+    }
+
+    private void UpdateAttackSprite()
+    {
+        if (_spriteRenderer == null || _riseFrames == null || _riseFrames.Length == 0)
+        {
+            return;
+        }
+
+        if (_state == AttackState.Rise)
+        {
+            _spriteRenderer.sprite = GetFrame(_riseFrames, _riseFrameRate, false);
+            return;
+        }
+
+        if (_state == AttackState.Fall)
+        {
+            _spriteRenderer.sprite = _riseFrames[_riseFrames.Length - 1];
+        }
+    }
+
+    private Sprite GetFrame(Sprite[] frames, float frameRate, bool loop)
+    {
+        if (frames == null || frames.Length == 0)
+        {
+            return null;
+        }
+
+        if (frames.Length == 1 || frameRate <= 0f)
+        {
+            return frames[0];
+        }
+
+        var index = Mathf.FloorToInt((Time.time - _stateStartTime) * frameRate);
+        index = loop ? index % frames.Length : Mathf.Min(index, frames.Length - 1);
+        return frames[index];
+    }
+}
