@@ -18,6 +18,9 @@ public class BossRepeatedJumpSlam : MonoBehaviour
     [SerializeField] private float _jumpFrameRate = 12f;
     [SerializeField] private float _impactShakeDuration = 0.25f;
     [SerializeField] private float _impactShakeMagnitude = 0.28f;
+    [SerializeField] private AudioClip _landingClip;
+    [SerializeField] private float _landingVolume = 1f;
+    [SerializeField] private float _landingClipStartTime;
 
     private enum AttackState
     {
@@ -82,6 +85,8 @@ public class BossRepeatedJumpSlam : MonoBehaviour
         {
             _target = player.transform;
         }
+
+        SfxAudioPlayer.Preload(_landingClip);
     }
 
     private void Update()
@@ -225,6 +230,13 @@ public class BossRepeatedJumpSlam : MonoBehaviour
         {
             _cameraFollow.Shake(_impactShakeDuration, _impactShakeMagnitude);
         }
+
+        PlayLandingSound();
+    }
+
+    private void PlayLandingSound()
+    {
+        SfxAudioPlayer.Play(_landingClip, transform.position, _landingVolume, _landingClipStartTime);
     }
 
     private void UpdateAttackSprite()

@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 
 /// <summary>
@@ -14,6 +15,15 @@ public class BossCrouchLaser : MonoBehaviour
     [SerializeField] private float _laserLength = 40f;
     [SerializeField] private float _laserThickness = 2f;
     [SerializeField] private int _damage = 1;
+
+    [Header("오디오")]
+    [SerializeField] private AudioClip _laserChargeClip;
+    [SerializeField] private float _laserChargeVolume = 1f;
+    [SerializeField] private float _laserChargeClipStartTime;
+    [SerializeField] private AudioClip _laserFireClip;
+    [SerializeField] private float _laserFireVolume = 1f;
+    [SerializeField] private float _laserFireClipStartTime;
+
     [SerializeField] private Sprite[] _chargeFrames;
     [SerializeField] private Sprite[] _fireFrames;
     [SerializeField] private float _chargeFrameRate = 8f;
@@ -50,6 +60,10 @@ public class BossCrouchLaser : MonoBehaviour
     private float _nextCommandTime;
     private int _fireDirection = 1;
     private bool _hasDamagedThisFire;
+    private AudioSource _laserChargeSource;
+    private AudioSource _laserFireSource;
+    private Coroutine _laserChargeSoundRoutine;
+    private Coroutine _laserFireSoundRoutine;
 
     public bool IsCommandActive => _state != AttackState.Idle;
 
@@ -74,6 +88,8 @@ public class BossCrouchLaser : MonoBehaviour
         CreateVisuals();
         CreateSplitLaserFrames();
         SetVisuals(false, false, false);
+        SfxAudioPlayer.Preload(_laserChargeClip);
+        SfxAudioPlayer.Preload(_laserFireClip);
     }
 
     private void Update()
@@ -114,6 +130,7 @@ public class BossCrouchLaser : MonoBehaviour
         _hasDamagedThisFire = false;
         PositionLaserLine();
         SetVisuals(true, false, true);
+        PlayLaserChargeSound();
         return true;
     }
 
@@ -141,11 +158,13 @@ public class BossCrouchLaser : MonoBehaviour
 
     private void StartFire()
     {
+        StopLaserChargeSound();
         _state = AttackState.Fire;
         _stateStartTime = Time.time;
         _stateEndTime = Time.time + _fireDuration;
         PositionLaser();
         SetVisuals(false, true, false);
+        PlayLaserFireSound();
     }
 
     private void UpdateFire()
@@ -176,7 +195,112 @@ public class BossCrouchLaser : MonoBehaviour
 
         _state = AttackState.Idle;
         _nextCommandTime = Time.time + _commandCooldown;
+        StopLaserFireSound();
         SetVisuals(false, false, false);
+    }
+
+    private void PlayLaserChargeSound()
+    {
+        StopLaserChargeSound();
+
+        if (_laserChargeClip == null)
+        {
+            return;
+        }
+
+        _laserChargeSoundRoutine = StartCoroutine(PlayLaserChargeSoundWhenLoaded());
+    }
+
+    private IEnumerator PlayLaserChargeSoundWhenLoaded()
+    {
+        if (_laserChargeClip.loadState == AudioDataLoadState.Unloaded)
+        {
+            _laserChargeClip.LoadAudioData();
+        }
+
+        while (_laserChargeClip.loadState == AudioDataLoadState.Loading)
+        {
+            yield return null;
+        }
+
+        if (_laserChargeClip.loadState != AudioDataLoadState.Loaded)
+        {
+            Debug.LogWarning($"Failed to load laser charge sound: {_laserChargeClip.name}", this);
+            _laserChargeSoundRoutine = null;
+            yield break;
+        }
+
+        _laserChargeSource = SfxAudioPlayer.Play(
+            _laserChargeClip,
+            transform.position,
+            _laserChargeVolume,
+            _laserChargeClipStartTime
+        );
+        _laserChargeSoundRoutine = null;
+    }
+
+    private void StopLaserChargeSound()
+    {
+        if (_laserChargeSoundRoutine != null)
+        {
+            StopCoroutine(_laserChargeSoundRoutine);
+            _laserChargeSoundRoutine = null;
+        }
+
+        SfxAudioPlayer.Stop(_laserChargeSource);
+        _laserChargeSource = null;
+    }
+
+    private void PlayLaserFireSound()
+    {
+        StopLaserFireSound();
+
+        if (_laserFireClip == null)
+        {
+            return;
+        }
+
+        _laserFireSoundRoutine = StartCoroutine(PlayLaserFireSoundWhenLoaded());
+    }
+
+    private IEnumerator PlayLaserFireSoundWhenLoaded()
+    {
+        if (_laserFireClip.loadState == AudioDataLoadState.Unloaded)
+        {
+            _laserFireClip.LoadAudioData();
+        }
+
+        while (_laserFireClip.loadState == AudioDataLoadState.Loading)
+        {
+            yield return null;
+        }
+
+        if (_laserFireClip.loadState != AudioDataLoadState.Loaded)
+        {
+            Debug.LogWarning($"Failed to load laser fire sound: {_laserFireClip.name}", this);
+            _laserFireSoundRoutine = null;
+            yield break;
+        }
+
+        _laserFireSource = SfxAudioPlayer.Play(
+            _laserFireClip,
+            transform.position,
+            _laserFireVolume,
+            _laserFireClipStartTime
+        );
+        _laserFireSoundRoutine = null;
+    }
+
+    private void StopLaserFireSound()
+    {
+        if (_laserFireSoundRoutine != null)
+        {
+            StopCoroutine(_laserFireSoundRoutine);
+            _laserFireSoundRoutine = null;
+        }
+
+        SfxAudioPlayer.Stop(_laserFireSource);
+        _laserFireSource = null;
     }
 
     private void TryDamageStandingPlayer()
@@ -506,12 +630,16 @@ public class BossCrouchLaser : MonoBehaviour
 
     private void OnDestroy()
     {
+        StopLaserChargeSound();
+        StopLaserFireSound();
         DestroySprites(_laserStartFrames);
         DestroySprites(_laserBodyFrames);
     }
 
     private void OnDisable()
     {
+        StopLaserChargeSound();
+        StopLaserFireSound();
         SetVisuals(false, false, false);
     }
 

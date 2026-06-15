@@ -36,6 +36,10 @@ public class BossMeleeSlash : MonoBehaviour
     [SerializeField] private LayerMask _hitLayer = ~0;
     [SerializeField] private Color _warningColor = new Color(1f, 0f, 0f, 0.35f);
     [SerializeField] private Color _slashColor = new Color(0.1f, 0.55f, 1f, 0.85f);
+    [Header("오디오")]
+    [SerializeField] private AudioClip[] _slashClips;
+    [SerializeField] private float _slashVolume = 1f;
+    [SerializeField] private float _slashClipStartTime;
 
     private enum AttackDirectionMode
     {
@@ -91,6 +95,7 @@ public class BossMeleeSlash : MonoBehaviour
         CreateVisuals();
         CreateSlashFrames();
         SetVisuals(false, false);
+        PreloadSlashClips();
     }
 
     private void Update()
@@ -158,7 +163,32 @@ public class BossMeleeSlash : MonoBehaviour
         SetSlashFrame(0);
         ApplySlashFlip();
         SetVisuals(false, true);
+        PlaySlashSound();
         TryDamagePlayer();
+    }
+
+    private void PlaySlashSound()
+    {
+        if (_slashClips == null || _slashClips.Length == 0)
+        {
+            return;
+        }
+
+        var clip = _slashClips[_currentSlashIndex % _slashClips.Length];
+        SfxAudioPlayer.Play(clip, transform.position, _slashVolume, _slashClipStartTime);
+    }
+
+    private void PreloadSlashClips()
+    {
+        if (_slashClips == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slashClips.Length; i++)
+        {
+            SfxAudioPlayer.Preload(_slashClips[i]);
+        }
     }
 
     private void UpdateSlash()

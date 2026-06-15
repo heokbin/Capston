@@ -20,6 +20,7 @@ public class BossMovemetAI : MonoBehaviour
 
     private MovementAction _currentAction = MovementAction.HoldPosition;
     private float _nextDecisionTime;
+    private float _lockedMoveDirection;
 
     private void Awake()
     {
@@ -39,10 +40,11 @@ public class BossMovemetAI : MonoBehaviour
         if (Time.time >= _nextDecisionTime)
         {
             _currentAction = PickMovementAction();
+            _lockedMoveDirection = GetMoveDirectionForAction(_currentAction, target);
             _nextDecisionTime = Time.time + Mathf.Max(0.01f, _decisionInterval);
         }
 
-        ApplyMovement(target);
+        ApplyMovement();
     }
 
     public void StopMovement()
@@ -77,15 +79,38 @@ public class BossMovemetAI : MonoBehaviour
         return MovementAction.AwayFromPlayer;
     }
 
-    private void ApplyMovement(Transform target)
+    private float GetMoveDirectionForAction(MovementAction action, Transform target)
+    {
+        if (target == null)
+        {
+            return 0f;
+        }
+
+        var deltaX = target.position.x - transform.position.x;
+        var directionToPlayer = Mathf.Sign(deltaX);
+        if (Mathf.Abs(deltaX) <= 0.01f)
+        {
+            directionToPlayer = Mathf.Abs(_lockedMoveDirection) > 0.01f ? _lockedMoveDirection : 1f;
+        }
+
+        switch (action)
+        {
+            case MovementAction.TowardPlayer:
+                return directionToPlayer;
+            case MovementAction.AwayFromPlayer:
+                return -directionToPlayer;
+            default:
+                return 0f;
+        }
+    }
+
+    private void ApplyMovement()
     {
         switch (_currentAction)
         {
             case MovementAction.TowardPlayer:
-                _controllerAI.MoveToward(target);
-                break;
             case MovementAction.AwayFromPlayer:
-                _controllerAI.MoveAwayFrom(target);
+                _controllerAI.MoveHorizontal(_lockedMoveDirection);
                 break;
             default:
                 _controllerAI.Stop();

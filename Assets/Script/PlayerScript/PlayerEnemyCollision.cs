@@ -6,6 +6,7 @@ using UnityEngine;
 /// Player가 Enemy 공격에 맞았을 때 HP 감소와 피격 무적을 처리하는 클래스
 /// </summary>
 [RequireComponent(typeof(Collider2D))]
+[RequireComponent(typeof(PlayerHeartUI))]
 public class PlayerEnemyCollision : MonoBehaviour
 {
     [SerializeField] private int _maxHp = 5;
@@ -41,6 +42,7 @@ public class PlayerEnemyCollision : MonoBehaviour
     /// 현재 플레이어 HP
     /// </summary>
     public int CurrentHp => _currentHp;
+    public int MaxHp => _maxHp;
 
     /// <summary>
     /// 현재 피격 무적 상태인지
@@ -54,6 +56,7 @@ public class PlayerEnemyCollision : MonoBehaviour
 
     private void Awake()
     {
+        EnsureHeartUI();
         _currentHp = _maxHp;
         _playerColliders = GetComponentsInChildren<Collider2D>();
         _visualAnimator = GetComponent<PlayerVisualAnimator>();
@@ -67,6 +70,29 @@ public class PlayerEnemyCollision : MonoBehaviour
         _playerRenderer = _visualAnimator != null
             ? _visualAnimator.VisualRenderer
             : GetComponent<SpriteRenderer>();
+    }
+
+#if UNITY_EDITOR
+    private void Reset()
+    {
+        EnsureHeartUI();
+    }
+
+    private void OnValidate()
+    {
+        UnityEditor.EditorApplication.delayCall -= EnsureHeartUI;
+        UnityEditor.EditorApplication.delayCall += EnsureHeartUI;
+    }
+#endif
+
+    private void EnsureHeartUI()
+    {
+        if (this == null || GetComponent<PlayerHeartUI>() != null)
+        {
+            return;
+        }
+
+        gameObject.AddComponent<PlayerHeartUI>();
     }
 
     private void OnCollisionEnter2D(Collision2D collision)

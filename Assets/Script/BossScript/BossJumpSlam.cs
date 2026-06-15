@@ -17,6 +17,9 @@ public class BossJumpSlam : MonoBehaviour
     [SerializeField] private float _riseFrameRate = 12f;
     [SerializeField] private float _impactShakeDuration = 0.25f;
     [SerializeField] private float _impactShakeMagnitude = 0.28f;
+    [SerializeField] private AudioClip _landingClip;
+    [SerializeField] private float _landingVolume = 1f;
+    [SerializeField] private float _landingClipStartTime;
     [SerializeField] private BossGroundSpikeSpawner _groundSpikeSpawner;
 
     private enum AttackState
@@ -90,6 +93,8 @@ public class BossJumpSlam : MonoBehaviour
         {
             _target = player.transform;
         }
+
+        SfxAudioPlayer.Preload(_landingClip);
     }
 
     private void LateUpdate()
@@ -179,11 +184,16 @@ public class BossJumpSlam : MonoBehaviour
 
         if (Vector2.Distance(nextPosition, _landingPosition) <= 0.001f)
         {
-            _rigid.MovePosition(_landingPosition);
-            TriggerGroundImpactEffects();
-            StartState(AttackState.Recovery, _recoveryDuration);
-            StopVelocity();
+            CompleteFall(_landingPosition);
         }
+    }
+
+    private void CompleteFall(Vector2 landingPosition)
+    {
+        _rigid.MovePosition(landingPosition);
+        TriggerGroundImpactEffects();
+        StartState(AttackState.Recovery, _recoveryDuration);
+        StopVelocity();
     }
 
     private void UpdateRecovery()
@@ -238,7 +248,7 @@ public class BossJumpSlam : MonoBehaviour
 
     private void TryShakeOnEnvironmentCollision(Collision2D collision)
     {
-        if (_state != AttackState.Rise && _state != AttackState.Fall)
+        if (_state != AttackState.Fall)
         {
             return;
         }
@@ -248,18 +258,17 @@ public class BossJumpSlam : MonoBehaviour
             return;
         }
 
-        if (!HasRelevantImpactNormal(collision))
+        if (HasGroundImpactNormal(collision))
         {
+            CompleteFall(_rigid.position);
             return;
         }
 
-        if (_state == AttackState.Fall && HasGroundImpactNormal(collision))
+        if (HasWallImpactNormal(collision))
         {
-            TriggerGroundImpactEffects();
-            return;
+            _landingPosition = new Vector2(_rigid.position.x, _riseStart.y);
+            StopVelocity();
         }
-
-        TriggerImpactShake();
     }
 
     private bool IsTargetCollider(Collider2D collider)
@@ -267,20 +276,11 @@ public class BossJumpSlam : MonoBehaviour
         return _target != null && collider.transform.IsChildOf(_target);
     }
 
-    private bool HasRelevantImpactNormal(Collision2D collision)
+    private bool HasGroundImpactNormal(Collision2D collision)
     {
         for (int i = 0; i < collision.contactCount; i++)
         {
-            var normal = collision.GetContact(i).normal;
-            var hitWall = Mathf.Abs(normal.x) > 0.5f;
-            var hitGroundOrCeiling = Mathf.Abs(normal.y) > 0.5f;
-
-            if (_state == AttackState.Rise && hitWall)
-            {
-                return true;
-            }
-
-            if (_state == AttackState.Fall && (hitWall || hitGroundOrCeiling))
+            if (collision.GetContact(i).normal.y > 0.5f)
             {
                 return true;
             }
@@ -289,11 +289,11 @@ public class BossJumpSlam : MonoBehaviour
         return false;
     }
 
-    private bool HasGroundImpactNormal(Collision2D collision)
+    private bool HasWallImpactNormal(Collision2D collision)
     {
         for (int i = 0; i < collision.contactCount; i++)
         {
-            if (collision.GetContact(i).normal.y > 0.5f)
+            if (Mathf.Abs(collision.GetContact(i).normal.x) > 0.5f)
             {
                 return true;
             }
@@ -322,11 +322,17 @@ public class BossJumpSlam : MonoBehaviour
 
         _groundImpactTriggered = true;
         TriggerImpactShake();
+        PlayLandingSound();
 
         if (_groundSpikeSpawner != null)
         {
             _groundSpikeSpawner.SpawnSpikes();
         }
+    }
+
+    private void PlayLandingSound()
+    {
+        SfxAudioPlayer.Play(_landingClip, transform.position, _landingVolume, _landingClipStartTime);
     }
 
     private void UpdateAttackSprite()
