@@ -55,9 +55,21 @@ public class BossAttackAI : MonoBehaviour
     [Header("Airborne Weight")]
     [SerializeField] private float _airborneCommand6WeightBonus = 12f;
 
+    [Header("Learning Counter Weights")]
+    [SerializeField] private PlayerBehaviorTracker _behaviorTracker;
+    [SerializeField] private float _learnedProfileWeight = 0.65f;
+    [SerializeField] private float _closeMeleeCounterBonus = 6f;
+    [SerializeField] private float _farShootCounterDashBonus = 5f;
+    [SerializeField] private float _farShootCounterLaserBonus = 5f;
+    [SerializeField] private float _airAttackCounterBonus = 9f;
+    [SerializeField] private float _dashAfterHitCounterBonus = 4f;
+    [SerializeField] private float _crouchCounterJumpBonus = 3f;
+    [SerializeField] private float _maxLearningBonusPerCommand = 14f;
+
     private const int CommandCount = 6;
 
     private readonly float[] _weights = new float[CommandCount];
+    private readonly float[] _learningBonuses = new float[CommandCount];
     private readonly bool[] _disabledThisDecision = new bool[CommandCount];
     private float _nextAttackTime;
     private float _airborneStartTime = -1f;
@@ -129,6 +141,7 @@ public class BossAttackAI : MonoBehaviour
         }
 
         RefreshTargetIfNeeded();
+        RefreshBehaviorTrackerIfNeeded();
     }
 
     private BossMeleeSlash GetMeleeSlashForCommand(KeyCode commandKey, KeyCode alternateKey, int fallbackIndex)
@@ -160,6 +173,24 @@ public class BossAttackAI : MonoBehaviour
         if (_playerJump == null && _target != null)
         {
             _playerJump = _target.GetComponent<PlayerJump>();
+        }
+    }
+
+    private void RefreshBehaviorTrackerIfNeeded()
+    {
+        if (_behaviorTracker != null)
+        {
+            return;
+        }
+
+        if (_target != null)
+        {
+            _behaviorTracker = _target.GetComponent<PlayerBehaviorTracker>();
+        }
+
+        if (_behaviorTracker == null)
+        {
+            _behaviorTracker = PlayerBehaviorTracker.Active;
         }
     }
 
@@ -237,6 +268,8 @@ public class BossAttackAI : MonoBehaviour
         {
             _weights[5] += Mathf.Max(0f, _airborneCommand6WeightBonus);
         }
+
+        ApplyLearningCounters();
     }
 
     private void SetWeights(float command1, float command2, float command3, float command4, float command5, float command6)
@@ -247,6 +280,57 @@ public class BossAttackAI : MonoBehaviour
         _weights[3] = Mathf.Max(0f, command4);
         _weights[4] = Mathf.Max(0f, command5);
         _weights[5] = Mathf.Max(0f, command6);
+    }
+
+    private void ApplyLearningCounters()
+    {
+        RefreshBehaviorTrackerIfNeeded();
+        Array.Clear(_learningBonuses, 0, _learningBonuses.Length);
+
+        var learnedProfile = BossLearningMemory.LearnedProfile;
+        var currentProfile = _behaviorTracker != null ? _behaviorTracker.CurrentRoundProfile : null;
+        var learnedWeight = Mathf.Clamp01(_learnedProfileWeight);
+        var currentWeight = currentProfile == null ? 0f : 1f - learnedWeight;
+
+        var closeMeleeRate = GetBlendedValue(learnedProfile.CloseMeleeRate, currentProfile?.CloseMeleeRate ?? 0f, learnedWeight, currentWeight);
+        var farShootRate = GetBlendedValue(learnedProfile.FarShootRate, currentProfile?.FarShootRate ?? 0f, learnedWeight, currentWeight);
+        var airAttackSuccessRate = GetBlendedValue(learnedProfile.AirAttackSuccessRate, currentProfile?.AirAttackSuccessRate ?? 0f, learnedWeight, currentWeight);
+        var dashAfterHitRate = GetBlendedValue(learnedProfile.DashAfterHitRate, currentProfile?.DashAfterHitRate ?? 0f, learnedWeight, currentWeight);
+        var crouchRate = GetBlendedValue(learnedProfile.CrouchRate, currentProfile?.CrouchRate ?? 0f, learnedWeight, currentWeight);
+
+        AddLearningBonus(4, closeMeleeRate * _closeMeleeCounterBonus);
+        AddLearningBonus(1, closeMeleeRate * _closeMeleeCounterBonus * 0.6f);
+
+        AddLearningBonus(0, farShootRate * _farShootCounterDashBonus);
+        AddLearningBonus(2, farShootRate * _farShootCounterLaserBonus);
+
+        AddLearningBonus(5, airAttackSuccessRate * _airAttackCounterBonus);
+        AddLearningBonus(3, airAttackSuccessRate * _airAttackCounterBonus * 0.5f);
+
+        AddLearningBonus(0, dashAfterHitRate * _dashAfterHitCounterBonus);
+        AddLearningBonus(3, dashAfterHitRate * _dashAfterHitCounterBonus * 0.5f);
+
+        AddLearningBonus(1, crouchRate * _crouchCounterJumpBonus);
+
+        for (int i = 0; i < _weights.Length; i++)
+        {
+            _weights[i] += Mathf.Min(_learningBonuses[i], Mathf.Max(0f, _maxLearningBonusPerCommand));
+        }
+    }
+
+    private void AddLearningBonus(int commandIndex, float bonus)
+    {
+        if (commandIndex < 0 || commandIndex >= _learningBonuses.Length)
+        {
+            return;
+        }
+
+        _learningBonuses[commandIndex] += Mathf.Max(0f, bonus);
+    }
+
+    private static float GetBlendedValue(float learnedValue, float currentValue, float learnedWeight, float currentWeight)
+    {
+        return learnedValue * learnedWeight + currentValue * currentWeight;
     }
 
     private bool TryStartWeightedCommand()

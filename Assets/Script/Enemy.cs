@@ -40,6 +40,7 @@ public class Enemy : MonoBehaviour
     private Color _deathStartColor;
 
     public bool IsDead => _isDead;
+    public float HealthRatio => _maxHealth <= 0 ? 0f : _currentHealth / (float)_maxHealth;
 
     private void Awake()
     {
@@ -105,6 +106,8 @@ public class Enemy : MonoBehaviour
         }
 
         _currentHealth = Mathf.Max(0, _currentHealth - damage);
+        PlayerBehaviorTracker.Active?.RecordEnemyDamaged(damage);
+        BossLearningMemory.NotifyBossDamaged(damage);
         UpdateHealthBar();
 
         if (_currentHealth > 0)

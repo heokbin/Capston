@@ -143,6 +143,8 @@ public class PlayerEnemyCollision : MonoBehaviour
 
         _lastHitUnscaledTime = Time.unscaledTime;
         _currentHp = Mathf.Max(0, _currentHp - damage);
+        PlayerBehaviorTracker.Active?.RecordPlayerDamaged();
+        BossLearningMemory.NotifyPlayerDamaged(damage);
         Debug.Log($"플레이어 피격: HP {_currentHp}/{_maxHp}", gameObject);
 
         if (_currentHp <= 0)
@@ -235,6 +237,7 @@ public class PlayerEnemyCollision : MonoBehaviour
         }
 
         _isDead = true;
+        BossLearningMemory.NotifyPlayerDeath();
 
         if (_invincibleRoutine != null)
         {
