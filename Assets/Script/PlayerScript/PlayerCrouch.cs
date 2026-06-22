@@ -69,6 +69,11 @@ public class PlayerCrouch : MonoBehaviour
 
     private void SetCrouch(bool isCrouching)
     {
+        if (isCrouching && !_isCrouching)
+        {
+            PlayerBehaviorTracker.Active?.RecordCrouchPerformed();
+        }
+
         _isCrouching = isCrouching;
         var bottomY = GetColliderBottomY();
         transform.localScale = _originalScale;
@@ -185,6 +190,12 @@ public class PlayerCrouch : MonoBehaviour
     public bool IsCrouching => _isCrouching;
     public bool IsCrouchScaleActive => _isCrouchScaleActive;
     public float CrouchHeightScale => _crouchHeightScale;
+
+    public void ForceStandCollider()
+    {
+        _isCrouching = false;
+        ApplyStandColliderAndScale();
+    }
 
     private void OnDestroy()
     {

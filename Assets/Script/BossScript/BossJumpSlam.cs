@@ -1,25 +1,33 @@
 using UnityEngine;
 
 /// <summary>
-/// 보스 2번 커맨드: 높이 점프한 뒤 플레이어 위치로 천천히 낙하
+/// 커맨드 2: 점프 슬램. 수직 상승(Rise) → 플레이어 X 위치로 낙하(Fall) → 착지 시 스파이크·카메라 쉐이크.
+/// BossAttackAI _command2 / 원·중거리 가중치 / 웅크리기 카운터(점프)와 연결된다.
 /// </summary>
 [RequireComponent(typeof(Rigidbody2D))]
 public class BossJumpSlam : MonoBehaviour
 {
     [SerializeField] private KeyCode _commandKey = KeyCode.Alpha2;
+    // _jumpHeight: 값을 늘리면 → 상승 높이·공격 예고 시간↑.
     [SerializeField] private float _jumpHeight = 5f;
+    // _riseDuration: 값을 늘리면 → 상승이 더 느림(회피·대응 시간↑).
     [SerializeField] private float _riseDuration = 0.45f;
+    // _fallSpeed: 값을 늘리면 → 낙하가 빨라져 착지 타이밍이 급해짐.
     [SerializeField] private float _fallSpeed = 6f;
+    // _recoveryDuration: 값을 늘리면 → 착지 후 Idle 전 대기(후딜)↑.
     [SerializeField] private float _recoveryDuration = 0.25f;
     [SerializeField] private float _commandCooldown = 1f;
     [SerializeField] private SpriteRenderer _spriteRenderer;
     [SerializeField] private Sprite[] _riseFrames;
     [SerializeField] private float _riseFrameRate = 12f;
+    // _impactShakeDuration/Magnitude: 값을 키우면 → 착지 시 카메라 흔들림이 더 크고 길어짐.
     [SerializeField] private float _impactShakeDuration = 0.25f;
     [SerializeField] private float _impactShakeMagnitude = 0.28f;
     [SerializeField] private AudioClip _landingClip;
     [SerializeField] private float _landingVolume = 1f;
     [SerializeField] private float _landingClipStartTime;
+    // _groundSpikeSpawner: 할당 시 → 착지마다 BossGroundSpikeSpawner.SpawnSpikes() 호출.
+    // null이면 → 착지 이펙트만(가시 없음).
     [SerializeField] private BossGroundSpikeSpawner _groundSpikeSpawner;
 
     private enum AttackState
@@ -143,6 +151,7 @@ public class BossJumpSlam : MonoBehaviour
         _bossController?.FaceTarget(_target);
         _nextImpactShakeTime = 0f;
         _groundImpactTriggered = false;
+        BossLearningMemory.BeginJumpSlamAttack();
         StartState(AttackState.Rise, _riseDuration);
         StopVelocity();
         return true;
@@ -162,6 +171,7 @@ public class BossJumpSlam : MonoBehaviour
         StopVelocity();
     }
 
+    // 낙하 목표 X는 공격 시작 시점의 플레이어 X(추적 낙하 아님). Fall 중 벽 충돌 시 X만 조정.
     private void StartFall()
     {
         _fallStart = _rigid.position;
@@ -173,10 +183,11 @@ public class BossJumpSlam : MonoBehaviour
 
     private void UpdateFall()
     {
+        var fallSpeed = BossLearningMemory.GetJumpSlamFallSpeed(_fallSpeed);
         var nextPosition = Vector2.MoveTowards(
             _rigid.position,
             _landingPosition,
-            Mathf.Max(0.01f, _fallSpeed) * Time.fixedDeltaTime
+            Mathf.Max(0.01f, fallSpeed) * Time.fixedDeltaTime
         );
 
         _rigid.MovePosition(nextPosition);
@@ -205,6 +216,7 @@ public class BossJumpSlam : MonoBehaviour
             return;
         }
 
+        BossLearningMemory.EndJumpSlamAttack();
         _state = AttackState.Idle;
         _nextCommandTime = Time.time + _commandCooldown;
     }

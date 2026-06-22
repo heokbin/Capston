@@ -768,7 +768,7 @@ MonoBehaviour:
   _aimingPoint: {fileID: 814745150}
   _attackRange: 0.75
   _attackRadius: 0.55
-  _attackCooldown: 0.5
+  _attackCooldown: 0.75
   _moveSlowDurationAfterAttack: 0.2
   _moveSlowMultiplierAfterAttack: 0.6
   _shootLockDurationAfterAttack: 0.3
@@ -817,8 +817,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _aimingPoint: {fileID: 814745150}
-  _pelletCount: 10
-  _spreadAngle: 15
+  _pelletCount: 5
+  _spreadAngle: 25
   _fireCooldown: 3
   _maxRange: 6
   _bulletSpeed: 18
@@ -916,6 +916,7 @@ MonoBehaviour:
   _dashFrameRate: 16
   _emoteFrameRate: 8
   _idleEmoteDelay: 5
+  _enableIdleEmote: 0
   _attackFrameRate: 14
   _deathFrameRate: 8
   _minimumSortingOrder: 2
@@ -1354,6 +1355,8 @@ MonoBehaviour:
   - {fileID: 1280587130044897715, guid: 96a5b991bd13d62499bcce9bd945761f, type: 3}
   _deathFrameRate: 10
   _deathColor: {r: 0.3056603, g: 0.22549656, b: 0.22549656, a: 1}
+  _deathDarkenDelay: 0
+  _deathDarkenDuration: 1
   _deathClip: {fileID: 8300000, guid: e904e3d4a3ef90b42a2e9529e0d195b0, type: 3}
   _deathVolume: 1
   _deathClipStartTime: 0
@@ -1425,7 +1428,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   _commandKey: 51
   _chargeDuration: 1.5
-  _fireDuration: 2
+  _fireDuration: 1
   _commandCooldown: 1
   _laserWorldY: -1.5
   _laserVisualYOffset: 0
@@ -1715,10 +1718,30 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _controllerAI: {fileID: 0}
+  _enemy: {fileID: 0}
+  _playerJump: {fileID: 0}
+  _playerHealth: {fileID: 0}
   _decisionInterval: 1
-  _towardPlayerWeight: 60
-  _holdPositionWeight: 30
-  _awayFromPlayerWeight: 19
+  _closeDistance: 3
+  _farDistance: 8
+  _middleRangeMin: 3.5
+  _middleRangeMax: 6.5
+  _learningRate: 0.35
+  _discount: 0.75
+  _explorationRateRound1: 0.48
+  _explorationRateRound5: 0.05
+  _actionTemperatureRound1: 0.62
+  _actionTemperatureRound5: 0.22
+  _repeatActionPenalty: 0.18
+  _profileBiasStrength: 0.35
+  _idleStreakBoost: 0.24
+  _idleStreakThreshold: 2
+  _middleRangeReward: 0.5
+  _closeRangeReward: 0.25
+  _farRangePenalty: -0.15
+  _lowHealthDistanceReward: 0.35
+  _approachPriorityBoost: 0.05
+  _closeApproachPenalty: 0.15
 --- !u!114 &2001001018
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1745,25 +1768,36 @@ MonoBehaviour:
   _command4: {fileID: 0}
   _command5: {fileID: 0}
   _command6: {fileID: 0}
-  _closeCommand1Weight: 8
-  _closeCommand2Weight: 1
-  _closeCommand3Weight: 1
-  _closeCommand4Weight: 1
-  _closeCommand5Weight: 8
-  _closeCommand6Weight: 1
-  _middleCommand1Weight: 2
-  _middleCommand2Weight: 3
-  _middleCommand3Weight: 3
-  _middleCommand4Weight: 8
-  _middleCommand5Weight: 2
-  _middleCommand6Weight: 1
-  _farCommand1Weight: 1
-  _farCommand2Weight: 8
-  _farCommand3Weight: 8
-  _farCommand4Weight: 2
-  _farCommand5Weight: 1
-  _farCommand6Weight: 1
-  _airborneCommand6WeightBonus: 12
+  _closeCommand1Weight: 30
+  _closeCommand2Weight: 10
+  _closeCommand3Weight: 10
+  _closeCommand4Weight: 10
+  _closeCommand5Weight: 30
+  _closeCommand6Weight: 10
+  _middleCommand1Weight: 10
+  _middleCommand2Weight: 30
+  _middleCommand3Weight: 20
+  _middleCommand4Weight: 30
+  _middleCommand5Weight: 10
+  _middleCommand6Weight: 5
+  _farCommand1Weight: 10
+  _farCommand2Weight: 30
+  _farCommand3Weight: 30
+  _farCommand4Weight: 10
+  _farCommand5Weight: 10
+  _farCommand6Weight: 10
+  _airborneCommand4WeightBonus: 50
+  _airborneWeightBonus: 100
+  _behaviorTracker: {fileID: 0}
+  _learnedProfileWeight: 0.45
+  _closeMeleeCounterBonus: 10
+  _farShootCounterDashBonus: 8
+  _farShootCounterLaserBonus: 8
+  _airAttackCounterBonus: 14
+  _dashAfterHitCounterBonus: 7
+  _meleeAfterHitCounterBonus: 8
+  _crouchCounterJumpBonus: 5
+  _maxLearningBonusPerCommand: 22
 --- !u!114 &2001001019
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1881,7 +1915,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _autoFindFieldObjects: 1
-  _fieldBoundsSources: []
+  _fieldBoundsSources:
+  - {fileID: 4001000102}
 --- !u!1 &4001000001
 GameObject:
   m_ObjectHideFlags: 0

@@ -34,6 +34,7 @@ public class PlayerVisualAnimator : MonoBehaviour
     [SerializeField] private float _dashFrameRate = 16f;
     [SerializeField] private float _emoteFrameRate = 8f;
     [SerializeField] private float _idleEmoteDelay = 5f;
+    [SerializeField] private bool _enableIdleEmote;
     [SerializeField] private float _attackFrameRate = 14f;
     [SerializeField] private float _deathFrameRate = 8f;
     [SerializeField] private int _minimumSortingOrder = 2;
@@ -83,6 +84,11 @@ public class PlayerVisualAnimator : MonoBehaviour
 
         EnsureVisualRenderer();
 
+        if (!_enableIdleEmote)
+        {
+            _emoteFrames = null;
+        }
+
         if (_input != null)
         {
             _input.OnCrouchEvent += HandleCrouch;
@@ -120,6 +126,11 @@ public class PlayerVisualAnimator : MonoBehaviour
         VisualRenderer.sprite = currentSprite;
         UpdateCrouchScale(currentSprite);
         ApplyVisualPlacement();
+
+        if (_sourceRenderer != null)
+        {
+            _sourceRenderer.enabled = false;
+        }
     }
 
     private void EnsureVisualRenderer()
@@ -235,9 +246,17 @@ public class PlayerVisualAnimator : MonoBehaviour
             return VisualState.Attack;
         }
 
-        if (_currentState == VisualState.Emote && !IsAnimationFinished(_emoteFrames, _emoteFrameRate))
+        if (_currentState == VisualState.Emote && _enableIdleEmote && HasFrames(_emoteFrames))
         {
-            return VisualState.Emote;
+            var velocityForEmote = _rigid != null ? _rigid.linearVelocity : Vector2.zero;
+            if (IsMoving(velocityForEmote))
+            {
+                ResetIdleTimer();
+            }
+            else if (!IsAnimationFinished(_emoteFrames, _emoteFrameRate))
+            {
+                return VisualState.Emote;
+            }
         }
 
         var grounded = _playerJump == null || _playerJump.IsGrounded;
@@ -300,20 +319,26 @@ public class PlayerVisualAnimator : MonoBehaviour
         _jumpStarted = false;
         _wasGrounded = true;
 
-        if (Mathf.Abs(velocity.x) > 0.08f)
+        if (IsMoving(velocity))
         {
             ResetIdleTimer();
             return VisualState.Run;
         }
 
         _idleTimer += Time.deltaTime;
-        if (_idleTimer >= _idleEmoteDelay && HasFrames(_emoteFrames))
+        if (_enableIdleEmote && _idleTimer >= _idleEmoteDelay && HasFrames(_emoteFrames))
         {
             _idleTimer = 0f;
             return VisualState.Emote;
         }
 
         return VisualState.Idle;
+    }
+
+    private bool IsMoving(Vector2 velocity)
+    {
+        var inputX = _input != null ? _input.HorizontalInput : 0f;
+        return Mathf.Abs(inputX) > 0.01f || Mathf.Abs(velocity.x) > 0.08f;
     }
 
     private Sprite GetCurrentSprite()

@@ -127,6 +127,7 @@ public class PlayerDash : MonoBehaviour
 
         _dashEndTime = Time.time + _dashDuration;
         _cooldownEndTime = Time.time + _dashCooldown;
+        PlayerBehaviorTracker.Active?.RecordDashPerformed();
         _gravityScaleBeforeDash = _rigid.gravityScale;
 
         if (_isAirDashing)

@@ -4,17 +4,22 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
-/// 플레이어 사망 시 화면을 어둡게 덮고 현재 씬을 다시 시작하는 UI를 생성하는 클래스
+/// 플레이어 사망 시 재도전 또는 처음부터 다시 시작을 선택하는 UI.
 /// </summary>
 public class GameOverRestartUI : MonoBehaviour
 {
     private const string OverlayObjectName = "GameOverRestartUI";
 
     [SerializeField] private Color _overlayColor = new Color(0f, 0f, 0f, 0.65f);
-    [SerializeField] private string _restartText = "재시작";
-    [SerializeField] private Vector2 _buttonSize = new Vector2(220f, 70f);
+    [SerializeField] private string _retryText = "재도전";
+    [SerializeField] private string _fullRestartText = "처음부터 다시 시작";
+    [SerializeField] private Vector2 _buttonSize = new Vector2(280f, 70f);
+    [SerializeField] private float _buttonSpacing = 24f;
 
     private static GameOverRestartUI _instance;
+
+    public static bool IsVisible =>
+        _instance != null && _instance.gameObject.activeSelf;
 
     public static void Show()
     {
@@ -38,11 +43,15 @@ public class GameOverRestartUI : MonoBehaviour
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = short.MaxValue;
 
-        gameObject.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        var scaler = gameObject.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1280f, 720f);
+        scaler.matchWidthOrHeight = 1f;
+
         gameObject.AddComponent<GraphicRaycaster>();
 
         CreateOverlay();
-        CreateRestartButton();
+        CreateActionButtons();
     }
 
     private void CreateOverlay()
@@ -60,9 +69,26 @@ public class GameOverRestartUI : MonoBehaviour
         rect.offsetMax = Vector2.zero;
     }
 
-    private void CreateRestartButton()
+    private void CreateActionButtons()
     {
-        var buttonObject = new GameObject("RestartButton");
+        var halfSpacing = _buttonSpacing * 0.5f;
+        var verticalOffset = _buttonSize.y * 0.5f + halfSpacing;
+
+        CreateButton(
+            "RetryButton",
+            _retryText,
+            RetryCurrentRound,
+            new Vector2(0f, verticalOffset));
+        CreateButton(
+            "FullRestartButton",
+            _fullRestartText,
+            RestartFromBeginning,
+            new Vector2(0f, -verticalOffset));
+    }
+
+    private void CreateButton(string buttonName, string label, UnityEngine.Events.UnityAction onClick, Vector2 anchoredPosition)
+    {
+        var buttonObject = new GameObject(buttonName);
         buttonObject.transform.SetParent(transform, false);
 
         var image = buttonObject.AddComponent<Image>();
@@ -70,37 +96,52 @@ public class GameOverRestartUI : MonoBehaviour
 
         var button = buttonObject.AddComponent<Button>();
         button.targetGraphic = image;
-        button.onClick.AddListener(RestartCurrentScene);
+        button.onClick.AddListener(onClick);
 
-        var rect = button.GetComponent<RectTransform>();
+        var rect = buttonObject.GetComponent<RectTransform>();
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = Vector2.zero;
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = anchoredPosition;
         rect.sizeDelta = _buttonSize;
 
-        CreateButtonText(buttonObject.transform);
+        CreateButtonText(buttonObject.transform, label);
     }
 
-    private void CreateButtonText(Transform parent)
+    private static void CreateButtonText(Transform parent, string label)
     {
         var textObject = new GameObject("Text");
         textObject.transform.SetParent(parent, false);
 
         var text = textObject.AddComponent<Text>();
-        text.text = _restartText;
+        text.text = label;
         text.alignment = TextAnchor.MiddleCenter;
         text.color = Color.black;
-        text.fontSize = 32;
-        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        text.fontSize = 28;
+        text.font = GameUIFont.Regular;
+        text.horizontalOverflow = HorizontalWrapMode.Wrap;
+        text.verticalOverflow = VerticalWrapMode.Truncate;
 
         var rect = text.rectTransform;
         rect.anchorMin = Vector2.zero;
         rect.anchorMax = Vector2.one;
-        rect.offsetMin = Vector2.zero;
-        rect.offsetMax = Vector2.zero;
+        rect.offsetMin = new Vector2(12f, 8f);
+        rect.offsetMax = new Vector2(-12f, -8f);
     }
 
-    private void RestartCurrentScene()
+    private void RetryCurrentRound()
+    {
+        ReloadCurrentScene();
+    }
+
+    private void RestartFromBeginning()
+    {
+        BossLearningMemory.ResetRun();
+        BossRoundManager.ResetRunProgress();
+        ReloadCurrentScene();
+    }
+
+    private void ReloadCurrentScene()
     {
         var scene = SceneManager.GetActiveScene();
         Destroy(gameObject);

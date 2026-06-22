@@ -1,17 +1,25 @@
 using UnityEngine;
 
 /// <summary>
-/// 보스 1번 커맨드: 뒤로 짧게 점프한 뒤 플레이어 방향으로 지면 돌진
+/// 커맨드 1: 슬링샷 돌진. 뒤로 짧게 점프(Pullback) 후 플레이어 방향으로 수평 돌진(Dash).
+/// BossAttackAI _command1 / 근·중거리 가중치 / 원거리 견제 카운터(돌진)와 연결된다.
 /// </summary>
 [RequireComponent(typeof(Rigidbody2D))]
 public class BossSlingshotDash : MonoBehaviour
 {
+    // _commandKey: 디버그용 수동 발동 키. AI는 TryStartAttack()으로 호출.
     [SerializeField] private KeyCode _commandKey = KeyCode.Alpha1;
+    // _pullbackDistance: 값을 늘리면 → 돌진 전 뒤로 더 멀리 물러남(예비 동작 길어짐).
     [SerializeField] private float _pullbackDistance = 0.8f;
+    // _pullbackJumpHeight: 값을 늘리면 → 예비 점프 아크가 더 높아짐.
     [SerializeField] private float _pullbackJumpHeight = 0.9f;
+    // _pullbackDuration: 값을 늘리면 → 예비 동작이 더 느리게 진행.
     [SerializeField] private float _pullbackDuration = 0.25f;
+    // _dashSpeed: 값을 늘리면 → 돌진 속도·위협도↑. 너무 크면 벽 관통·회피 난이도 급상승.
     [SerializeField] private float _dashSpeed = 12f;
+    // _dashDuration: 값을 늘리면 → 돌진 거리·지속 시간↑.
     [SerializeField] private float _dashDuration = 0.45f;
+    // _commandCooldown: 값을 늘리면 → 같은 커맨드 연속 사용 간격↑(AI가 다른 공격을 고를 여지).
     [SerializeField] private float _commandCooldown = 1f;
 
     private enum AttackState
@@ -101,6 +109,7 @@ public class BossSlingshotDash : MonoBehaviour
         _pullbackTargetX = _pullbackStartX - _dashDirection * _pullbackDistance;
         _stateEndTime = Time.time + _pullbackDuration;
         _state = AttackState.Pullback;
+        BossLearningMemory.BeginSlingshotDashAttack();
         StopVelocity();
         return true;
     }
@@ -125,22 +134,31 @@ public class BossSlingshotDash : MonoBehaviour
 
     private void StartDash()
     {
-        _stateEndTime = Time.time + _dashDuration;
+        var effectiveDuration = _dashDuration + BossLearningMemory.GetSlingshotDashDurationBonus();
+        _stateEndTime = Time.time + effectiveDuration;
         _state = AttackState.Dash;
-        _rigid.linearVelocity = new Vector2(_dashDirection * _dashSpeed, 0f);
+        var effectiveSpeed = _dashSpeed + BossLearningMemory.GetSlingshotDashSpeedBonus();
+        _rigid.linearVelocity = new Vector2(_dashDirection * effectiveSpeed, 0f);
     }
 
     private void UpdateDash()
     {
         if (Time.time >= _stateEndTime)
         {
-            _state = AttackState.Idle;
-            _nextCommandTime = Time.time + _commandCooldown;
-            StopVelocity();
+            FinishDash();
             return;
         }
 
-        _rigid.linearVelocity = new Vector2(_dashDirection * _dashSpeed, 0f);
+        var effectiveSpeed = _dashSpeed + BossLearningMemory.GetSlingshotDashSpeedBonus();
+        _rigid.linearVelocity = new Vector2(_dashDirection * effectiveSpeed, 0f);
+    }
+
+    private void FinishDash()
+    {
+        BossLearningMemory.EndSlingshotDashAttack();
+        _state = AttackState.Idle;
+        _nextCommandTime = Time.time + _commandCooldown;
+        StopVelocity();
     }
 
     private void StopVelocity()

@@ -1,15 +1,20 @@
 using UnityEngine;
 
 /// <summary>
-/// 보스 4번 커맨드: 플레이어의 X 위치를 향해 5번 연속 포물선 점프
+/// 커맨드 4: 연속 점프 슬램. 플레이어 X를 향해 _jumpCount번 포물선 점프를 반복.
+/// BossAttackAI _command4 / 중거리 가중치 / 공중·대시 카운터와 연결된다.
 /// </summary>
 [RequireComponent(typeof(Rigidbody2D))]
 public class BossRepeatedJumpSlam : MonoBehaviour
 {
     [SerializeField] private KeyCode _commandKey = KeyCode.Alpha4;
+    // _jumpCount: 값을 늘리면 → 연속 점프 횟수·전체 공격 길이↑.
     [SerializeField] private int _jumpCount = 5;
+    // _jumpHeight: 값을 늘리면 → 각 점프 아크가 더 높아짐.
     [SerializeField] private float _jumpHeight = 4.5f;
+    // _jumpDuration: 값을 늘리면 → 한 번의 점프·착지 사이클이 더 느림.
     [SerializeField] private float _jumpDuration = 0.65f;
+    // _landingPauseDuration: 값을 늘리면 → 착지 후 다음 점프까지 대기↑.
     [SerializeField] private float _landingPauseDuration = 0.12f;
     [SerializeField] private float _recoveryDuration = 0.2f;
     [SerializeField] private float _commandCooldown = 1f;
@@ -131,10 +136,18 @@ public class BossRepeatedJumpSlam : MonoBehaviour
         }
 
         _currentJumpIndex = 0;
+        BossLearningMemory.BeginRepeatedJumpSlamAttack();
         StartNextJump();
         return true;
     }
 
+    private int EffectiveJumpCount =>
+        Mathf.Max(1, _jumpCount + BossLearningMemory.GetRepeatedJumpSlamJumpCountBonus());
+
+    private float EffectiveLandingPauseDuration =>
+        BossLearningMemory.GetRepeatedJumpSlamLandingPauseDuration(_landingPauseDuration);
+
+    // 매 점프마다 착지 X를 그 시점의 플레이어 X로 갱신(연속 추적).
     private void StartNextJump()
     {
         _jumpStart = _rigid.position;
@@ -151,9 +164,10 @@ public class BossRepeatedJumpSlam : MonoBehaviour
             _rigid.MovePosition(_landingPosition);
             TriggerImpactShake();
             _currentJumpIndex++;
+            var jumpCount = EffectiveJumpCount;
             StartState(
-                _currentJumpIndex >= Mathf.Max(1, _jumpCount) ? AttackState.Recovery : AttackState.LandingPause,
-                _currentJumpIndex >= Mathf.Max(1, _jumpCount) ? _recoveryDuration : _landingPauseDuration
+                _currentJumpIndex >= jumpCount ? AttackState.Recovery : AttackState.LandingPause,
+                _currentJumpIndex >= jumpCount ? _recoveryDuration : EffectiveLandingPauseDuration
             );
             StopVelocity();
             return;
@@ -185,6 +199,7 @@ public class BossRepeatedJumpSlam : MonoBehaviour
             return;
         }
 
+        BossLearningMemory.EndRepeatedJumpSlamAttack();
         _state = AttackState.Idle;
         _nextCommandTime = Time.time + _commandCooldown;
     }

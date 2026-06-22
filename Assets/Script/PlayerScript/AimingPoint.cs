@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// 마우스 월드 위치를 따라다니며, 플레이어 기준 조준 방향을 제공하는 클래스
+/// 마우스 월드 위치를 기준으로 플레이어 조준 방향만 계산하는 클래스
 /// </summary>
 public class AimingPoint : MonoBehaviour
 {
@@ -9,7 +9,7 @@ public class AimingPoint : MonoBehaviour
     [SerializeField] private float _minAimDistance = 0.2f;
 
     /// <summary>
-    /// 플레이어에서 Aiming Point까지의 정규화된 조준 방향
+    /// 플레이어에서 조준 방향(정규화)
     /// </summary>
     public Vector2 AimDirection { get; private set; } = Vector2.right;
 
@@ -17,6 +17,8 @@ public class AimingPoint : MonoBehaviour
 
     private void Awake()
     {
+        HideVisuals();
+
         _originTransform = _origin != null ? _origin : null;
 
         if (_originTransform == null)
@@ -27,6 +29,12 @@ public class AimingPoint : MonoBehaviour
                 _originTransform = player.transform;
             }
         }
+
+        if (_originTransform != null)
+        {
+            transform.SetParent(_originTransform, false);
+            transform.localPosition = Vector3.zero;
+        }
     }
 
     private void Update()
@@ -34,9 +42,14 @@ public class AimingPoint : MonoBehaviour
         UpdateAim();
     }
 
-    /// <summary>
-    /// 마우스 위치로 Aiming Point를 이동하고 조준 방향을 갱신하는 함수
-    /// </summary>
+    private void HideVisuals()
+    {
+        foreach (var renderer in GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            renderer.enabled = false;
+        }
+    }
+
     private void UpdateAim()
     {
         var camera = Camera.main;
@@ -45,12 +58,14 @@ public class AimingPoint : MonoBehaviour
             return;
         }
 
+        if (_originTransform != null)
+        {
+            transform.localPosition = Vector3.zero;
+        }
+
         var screenPos = Input.mousePosition;
         screenPos.z = Mathf.Abs(camera.transform.position.z);
         var mouseWorld = camera.ScreenToWorldPoint(screenPos);
-        mouseWorld.z = 0f;
-
-        transform.position = mouseWorld;
 
         if (_originTransform == null)
         {
@@ -69,22 +84,4 @@ public class AimingPoint : MonoBehaviour
 
         AimDirection = toAimPoint.normalized;
     }
-
-#if UNITY_EDITOR
-    private void OnDrawGizmos()
-    {
-        if (_originTransform == null)
-        {
-            _originTransform = _origin;
-        }
-
-        if (_originTransform == null)
-        {
-            return;
-        }
-
-        Gizmos.color = Color.yellow;
-        Gizmos.DrawLine(_originTransform.position, transform.position);
-    }
-#endif
 }

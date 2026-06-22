@@ -32,12 +32,21 @@ public class CameraEndZone : MonoBehaviour
         RecalculateBounds();
     }
 
+    private void Start()
+    {
+        if (!_hasBounds)
+        {
+            RecalculateBounds();
+        }
+    }
+
     /// <summary>
     /// 필드 오브젝트 기준으로 end zone Bounds를 다시 계산하는 함수
     /// </summary>
     public void RecalculateBounds()
     {
         _hasBounds = false;
+
         var sources = GetFieldSources();
 
         if (sources == null || sources.Length == 0)
@@ -72,36 +81,92 @@ public class CameraEndZone : MonoBehaviour
 
     private Transform[] GetFieldSources()
     {
-        if (_autoFindFieldObjects)
+        if (HasAssignedFieldSources())
         {
-            var found = new Transform[DefaultFieldNames.Length];
-            var count = 0;
+            return _fieldBoundsSources;
+        }
 
-            for (int i = 0; i < DefaultFieldNames.Length; i++)
+        if (!_autoFindFieldObjects)
+        {
+            return _fieldBoundsSources;
+        }
+
+        var found = new Transform[DefaultFieldNames.Length];
+        var count = 0;
+
+        for (int i = 0; i < DefaultFieldNames.Length; i++)
+        {
+            var fieldTransform = FindFieldTransform(DefaultFieldNames[i]);
+            if (fieldTransform == null)
             {
-                var fieldObject = GameObject.Find(DefaultFieldNames[i]);
-                if (fieldObject == null)
-                {
-                    continue;
-                }
-
-                found[count] = fieldObject.transform;
-                count++;
+                continue;
             }
 
-            if (count > 0)
-            {
-                var result = new Transform[count];
-                for (int i = 0; i < count; i++)
-                {
-                    result[i] = found[i];
-                }
+            found[count] = fieldTransform;
+            count++;
+        }
 
-                return result;
+        if (count == 0)
+        {
+            return _fieldBoundsSources;
+        }
+
+        var result = new Transform[count];
+        for (int i = 0; i < count; i++)
+        {
+            result[i] = found[i];
+        }
+
+        return result;
+    }
+
+    private static bool HasAssignedFieldSources(Transform[] sources)
+    {
+        if (sources == null || sources.Length == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < sources.Length; i++)
+        {
+            if (sources[i] != null)
+            {
+                return true;
             }
         }
 
-        return _fieldBoundsSources;
+        return false;
+    }
+
+    private bool HasAssignedFieldSources()
+    {
+        return HasAssignedFieldSources(_fieldBoundsSources);
+    }
+
+    private static Transform FindFieldTransform(string fieldName)
+    {
+        var fieldObject = GameObject.Find(fieldName);
+        if (fieldObject != null)
+        {
+            return fieldObject.transform;
+        }
+
+        var grid = FindFirstObjectByType<Grid>();
+        if (grid == null)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < grid.transform.childCount; i++)
+        {
+            var child = grid.transform.GetChild(i);
+            if (child.name == fieldName)
+            {
+                return child;
+            }
+        }
+
+        return null;
     }
 
     private static Bounds GetWorldBounds(Transform source)
@@ -135,6 +200,7 @@ public class CameraEndZone : MonoBehaviour
     {
         bounds = default;
 
+        tilemap.CompressBounds();
         var cellBounds = tilemap.cellBounds;
         var initialized = false;
         var min = Vector3Int.zero;

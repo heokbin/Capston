@@ -112,6 +112,7 @@ public class PlayerJump : MonoBehaviour
         ApplyVariableJumpGravity();
         ApplyJumpHoldForce();
         ClampVelocity();
+        ResolveGroundPenetration();
 
         var hasJumpInput = _jumpQueued || Time.fixedTime <= _jumpBufferUntil;
         if (!hasJumpInput)
@@ -206,6 +207,56 @@ public class PlayerJump : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 보스 충돌·넉백 등으로 콜라이더가 지면 타일 안으로 밀려 들어간 경우 위로 밀어냄
+    /// </summary>
+    public void ResolveGroundPenetration()
+    {
+        if (_boxCollider == null || _rigid == null)
+        {
+            return;
+        }
+
+        var correction = Vector2.zero;
+        var overlaps = Physics2D.OverlapBoxAll(
+            _boxCollider.bounds.center,
+            _boxCollider.bounds.size * 0.95f,
+            0f,
+            _groundLayer
+        );
+
+        for (int i = 0; i < overlaps.Length; i++)
+        {
+            var other = overlaps[i];
+            if (other == null || IsSelfCollider(other) || IsEnemyCollider(other))
+            {
+                continue;
+            }
+
+            var separation = _boxCollider.Distance(other);
+            if (!separation.isOverlapped || separation.normal.y < _minGroundNormalY)
+            {
+                continue;
+            }
+
+            correction += separation.normal * -separation.distance;
+        }
+
+        if (correction.sqrMagnitude <= 0.000001f)
+        {
+            return;
+        }
+
+        _rigid.position += correction;
+
+        var velocity = _rigid.linearVelocity;
+        if (velocity.y < 0f && correction.y > 0f)
+        {
+            velocity.y = 0f;
+            _rigid.linearVelocity = velocity;
+        }
+    }
+
     private void QueueJump()
     {
         _jumpQueued = true;
@@ -234,6 +285,7 @@ public class PlayerJump : MonoBehaviour
             ApplyJumpForce();
             PlayJump1Sound();
             _airJumpCount = 0;
+            PlayerBehaviorTracker.Active?.RecordJumpPerformed();
             return true;
         }
 
@@ -245,6 +297,7 @@ public class PlayerJump : MonoBehaviour
         _airJumpCount++;
         ApplyJumpForce();
         PlayJump2Sound();
+        PlayerBehaviorTracker.Active?.RecordJumpPerformed();
         return true;
     }
 

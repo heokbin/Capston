@@ -68,6 +68,12 @@ public class InputController : MonoBehaviour
 
     private void Update()
     {
+        if (PauseManager.BlocksGameplayInput)
+        {
+            ClearInputWhileLocked();
+            return;
+        }
+
         if (IsInputLocked)
         {
             ClearInputWhileLocked();
@@ -117,7 +123,7 @@ public class InputController : MonoBehaviour
             return;
         }
 
-        if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.J))
+        if (Input.GetMouseButtonDown(0))
         {
             OnAttackEvent?.Invoke();
         }

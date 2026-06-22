@@ -2,33 +2,42 @@ using UnityEngine;
 using UnityEngine.Serialization;
 
 /// <summary>
-/// 보스 5번 커맨드: 플레이어 방향 반원 경고 후 검기 근접 공격
+/// 커맨드 5·6: 근접 검기. 반원 경고(Warning) → 베기(Slash) → (선택) 연속 베기.
+/// _commandKey Alpha5=수평 베기(5), Alpha6=대공 베기(6, TowardPlayer 또는 Up 모드).
+/// BossAttackAI _command5/_command6 / 근거리·공중 가중치와 연결된다.
 /// </summary>
 public class BossMeleeSlash : MonoBehaviour
 {
     [SerializeField] private KeyCode _commandKey = KeyCode.Alpha5;
     [SerializeField] private KeyCode _alternateCommandKey = KeyCode.Keypad5;
+    // _warningDuration: 값을 늘리면 → 빨간 반원 경고가 더 오래 표시(회피 시간↑).
     [SerializeField] private float _warningDuration = 0.75f;
+    // _slashDuration: 값을 늘리면 → 베기 판정·애니메이션 지속↑. 스프라이트 시트 사용 시 프레임 수로 자동 계산될 수 있음.
     [SerializeField] private float _slashDuration = 0.16f;
     [SerializeField] private float _recoveryDuration = 0.25f;
     [SerializeField] private float _commandCooldown = 1f;
+    // _attackRange: 값을 늘리면 → 히트박스 중심이 보스에서 더 멀리(사거리↑).
     [SerializeField] private float _attackRange = 0.75f;
     [SerializeField] private float _attackHitRadius = 0.55f;
     [SerializeField] private float _slashScale = 1.55f;
     [SerializeField] private float _slashScaleXMultiplier = 1.15f;
     [SerializeField] private float _slashScaleYMultiplier = 1f;
     [SerializeField] private float _slashRotationOffset;
+    // _slashHitboxLength/WidthMultiplier: 값을 키우면 → 실제 타격 판정이 더 넓어짐.
     [SerializeField] private float _slashHitboxLengthMultiplier = 2f;
     [SerializeField] private float _slashHitboxWidthMultiplier = 1.7f;
     [SerializeField] private Texture2D _slashSpriteSheet;
     [SerializeField] private int _slashColumns = 4;
     [SerializeField] private int _slashRows = 3;
     [SerializeField] private float _slashFrameRate = 48f;
+    // _directionMode: TowardPlayer → 플레이어 방향, Up → 위쪽(대공용 커맨드6에 사용).
     [SerializeField] private AttackDirectionMode _directionMode = AttackDirectionMode.TowardPlayer;
+    // _slashCount / _slashInterval: 연속 베기 횟수·간격. _slashCount>1이면 Interval 상태를 거침.
     [SerializeField] private int _slashCount = 1;
     [SerializeField] private float _slashInterval = 0.08f;
     [FormerlySerializedAs("_flipSecondSlash")]
     [SerializeField] private bool _flipSecondSlashVertically;
+    // _warningRadius: 값을 키우면 → 경고 반원 크기↑.
     [FormerlySerializedAs("_attackRadius")]
     [SerializeField] private float _warningRadius = 3f;
     [SerializeField] private float _warningPositionOffset;
@@ -81,6 +90,11 @@ public class BossMeleeSlash : MonoBehaviour
     {
         return _commandKey == key || _alternateCommandKey == key;
     }
+
+    private bool IsAntiAirSlash => _directionMode == AttackDirectionMode.Up;
+
+    private float EffectiveWarningDuration =>
+        BossLearningMemory.GetMeleeSlashWarningDuration(_warningDuration, IsAntiAirSlash);
 
     public bool TryStartAttack()
     {
@@ -135,7 +149,8 @@ public class BossMeleeSlash : MonoBehaviour
         _bossController?.FaceDirection(_attackDirection.x);
         _currentSlashIndex = 0;
         _hasDamagedThisSlash = false;
-        StartState(AttackState.Warning, _warningDuration);
+        BossLearningMemory.BeginMeleeSlashAttack(IsAntiAirSlash);
+        StartState(AttackState.Warning, EffectiveWarningDuration);
         PositionVisuals();
         SetVisuals(true, false);
         return true;
@@ -231,10 +246,12 @@ public class BossMeleeSlash : MonoBehaviour
             return;
         }
 
+        BossLearningMemory.EndMeleeSlashAttack(IsAntiAirSlash);
         _state = AttackState.Idle;
         _nextCommandTime = Time.time + _commandCooldown;
     }
 
+    // Slash 상태에서 OverlapBox로 1회 피해. _attackRange·히트박스 multiplier로 판정 크기 조절.
     private void TryDamagePlayer()
     {
         if (_hasDamagedThisSlash || _playerHealth == null || !IsPlayerInsideAttackHitbox())
@@ -243,6 +260,10 @@ public class BossMeleeSlash : MonoBehaviour
         }
 
         _hasDamagedThisSlash = _playerHealth.TakeDamageFromEnemy(_damage, transform.position);
+        if (_hasDamagedThisSlash)
+        {
+            BossLearningMemory.RecordMeleeSlashHit(IsAntiAirSlash);
+        }
     }
 
     private bool IsPlayerInsideAttackHitbox()

@@ -2,25 +2,34 @@ using System;
 using UnityEngine;
 
 /// <summary>
-/// 보스 공격 커맨드의 상황별 가중치와 공격 발동 간격을 관리하는 클래스
+/// 보스 공격 선택 AI. 거리·플레이어 공중 상태·학습 프로필에 따라 6개 커맨드 중 하나를 가중치 랜덤으로 고른다.
+/// 커맨드: 1=돌진, 2=점프슬램, 3=레이저, 4=연속점프, 5=근접베기, 6=대공 근접베기.
 /// </summary>
 public class BossAttackAI : MonoBehaviour
 {
     [Header("Target")]
+    // _target: 비워두면 → "Player" 자동 탐색.
     [SerializeField] private Transform _target;
     [SerializeField] private PlayerJump _playerJump;
 
     [Header("Attack Timing")]
+    // _min/_maxAttackInterval: 범위를 좁히면 → 공격 간격이 일정해짐.
+    // 최솟값을 줄이면 → 보스가 더 자주 공격 시도.
     [SerializeField] private float _minAttackInterval = 3f;
     [SerializeField] private float _maxAttackInterval = 7f;
+    // _retryDelayOnFail: 선택된 커맨드가 TryStartAttack에 실패하면 → 이 시간 후 재시도.
     [SerializeField] private float _retryDelayOnFail = 0.25f;
 
     [Header("Distance")]
+    // _closeDistance: 값을 늘리면 → "근거리" 판정 구간이 넓어져 Close Weights가 더 자주 적용.
+    // _farDistance: 값을 줄이면 → "원거리" 판정이 쉬워져 Far Weights(레이저·점프슬램 등) 비율 증가.
     [SerializeField] private float _closeDistance = 3f;
     [SerializeField] private float _farDistance = 8f;
-    [SerializeField] private float _airborneDurationForCommand6 = 4f;
+    // _airborneDurationForCommand6: 공중 이 시간 도달 순간 1회 공중 가중치 보너스를 예약한다.
+    [SerializeField] private float _airborneDurationForCommand6 = 2f;
 
     [Header("Commands")]
+    // 각 커맨드 슬롯: null이면 → GetComponent로 자동 탐색. 해당 스크립트가 없으면 → 그 커맨드는 선택 불가.
     [SerializeField] private BossSlingshotDash _command1;
     [SerializeField] private BossJumpSlam _command2;
     [SerializeField] private BossCrouchLaser _command3;
@@ -29,42 +38,49 @@ public class BossAttackAI : MonoBehaviour
     [SerializeField] private BossMeleeSlash _command6;
 
     [Header("Close Weights")]
-    [SerializeField] private float _closeCommand1Weight = 8f;
-    [SerializeField] private float _closeCommand2Weight = 1f;
-    [SerializeField] private float _closeCommand3Weight = 1f;
-    [SerializeField] private float _closeCommand4Weight = 1f;
-    [SerializeField] private float _closeCommand5Weight = 8f;
-    [SerializeField] private float _closeCommand6Weight = 1f;
+    // 근거리(≤ _closeDistance) 기본: 1-30, 2-10, 3-10, 4-10, 5-30, 6-10
+    [SerializeField] private float _closeCommand1Weight = 30f;
+    [SerializeField] private float _closeCommand2Weight = 10f;
+    [SerializeField] private float _closeCommand3Weight = 10f;
+    [SerializeField] private float _closeCommand4Weight = 10f;
+    [SerializeField] private float _closeCommand5Weight = 30f;
+    [SerializeField] private float _closeCommand6Weight = 10f;
 
     [Header("Middle Weights")]
-    [SerializeField] private float _middleCommand1Weight = 2f;
-    [SerializeField] private float _middleCommand2Weight = 3f;
-    [SerializeField] private float _middleCommand3Weight = 3f;
-    [SerializeField] private float _middleCommand4Weight = 8f;
-    [SerializeField] private float _middleCommand5Weight = 2f;
-    [SerializeField] private float _middleCommand6Weight = 1f;
+    // 중거리(_closeDistance ~ _farDistance) 기본: 1-10, 2-30, 3-20, 4-30, 5-10, 6-5
+    [SerializeField] private float _middleCommand1Weight = 10f;
+    [SerializeField] private float _middleCommand2Weight = 30f;
+    [SerializeField] private float _middleCommand3Weight = 20f;
+    [SerializeField] private float _middleCommand4Weight = 30f;
+    [SerializeField] private float _middleCommand5Weight = 10f;
+    [SerializeField] private float _middleCommand6Weight = 5f;
 
     [Header("Far Weights")]
-    [SerializeField] private float _farCommand1Weight = 1f;
-    [SerializeField] private float _farCommand2Weight = 8f;
-    [SerializeField] private float _farCommand3Weight = 8f;
-    [SerializeField] private float _farCommand4Weight = 2f;
-    [SerializeField] private float _farCommand5Weight = 1f;
-    [SerializeField] private float _farCommand6Weight = 1f;
+    // 원거리(≥ _farDistance) 기본: 1-10, 2-30, 3-30, 4-10, 5-10, 6-10
+    [SerializeField] private float _farCommand1Weight = 10f;
+    [SerializeField] private float _farCommand2Weight = 30f;
+    [SerializeField] private float _farCommand3Weight = 30f;
+    [SerializeField] private float _farCommand4Weight = 10f;
+    [SerializeField] private float _farCommand5Weight = 10f;
+    [SerializeField] private float _farCommand6Weight = 10f;
 
     [Header("Airborne Weight")]
-    [SerializeField] private float _airborneCommand6WeightBonus = 12f;
+    // 공중 2초 도달 순간 1회만 해당 커맨드 가중치에 더해진다(다음 공격 선택 시 소모, 착지 시 소멸).
+    [SerializeField] private float _airborneCommand4WeightBonus = 50f;
+    [SerializeField] private float _airborneWeightBonus = 100f;
 
     [Header("Learning Counter Weights")]
+    // _learnedProfileWeight: 낮을수록 현재 라운드 실시간 패턴 반영↑ (기본 0.45 = 55% 실시간).
     [SerializeField] private PlayerBehaviorTracker _behaviorTracker;
-    [SerializeField] private float _learnedProfileWeight = 0.65f;
-    [SerializeField] private float _closeMeleeCounterBonus = 6f;
-    [SerializeField] private float _farShootCounterDashBonus = 5f;
-    [SerializeField] private float _farShootCounterLaserBonus = 5f;
-    [SerializeField] private float _airAttackCounterBonus = 9f;
-    [SerializeField] private float _dashAfterHitCounterBonus = 4f;
-    [SerializeField] private float _crouchCounterJumpBonus = 3f;
-    [SerializeField] private float _maxLearningBonusPerCommand = 14f;
+    [SerializeField] private float _learnedProfileWeight = 0.45f;
+    [SerializeField] private float _closeMeleeCounterBonus = 10f;
+    [SerializeField] private float _farShootCounterDashBonus = 8f;
+    [SerializeField] private float _farShootCounterLaserBonus = 8f;
+    [SerializeField] private float _airAttackCounterBonus = 14f;
+    [SerializeField] private float _dashAfterHitCounterBonus = 7f;
+    [SerializeField] private float _meleeAfterHitCounterBonus = 8f;
+    [SerializeField] private float _crouchCounterJumpBonus = 5f;
+    [SerializeField] private float _maxLearningBonusPerCommand = 22f;
 
     private const int CommandCount = 6;
 
@@ -73,6 +89,9 @@ public class BossAttackAI : MonoBehaviour
     private readonly bool[] _disabledThisDecision = new bool[CommandCount];
     private float _nextAttackTime;
     private float _airborneStartTime = -1f;
+    private bool _airborneThresholdTriggered;
+    private float _pendingAirborneCommand4WeightBonus;
+    private float _pendingAirborneWeightBonus;
     private bool _wasAttackActive;
 
     public bool IsAttackActive => IsAnyCommandActive();
@@ -91,6 +110,7 @@ public class BossAttackAI : MonoBehaviour
         UpdateAttackEndSchedule();
     }
 
+    // BossAI가 호출. 가중치 계산 → 랜덤 커맨드 선택 → TryStartAttack 시도(최대 6회 재추첨).
     public bool TryStartAttack()
     {
         if (_target == null || !CanStartAttack)
@@ -199,12 +219,24 @@ public class BossAttackAI : MonoBehaviour
         if (_playerJump == null || _playerJump.IsGrounded)
         {
             _airborneStartTime = -1f;
+            _airborneThresholdTriggered = false;
+            _pendingAirborneCommand4WeightBonus = 0f;
+            _pendingAirborneWeightBonus = 0f;
             return;
         }
 
         if (_airborneStartTime < 0f)
         {
             _airborneStartTime = Time.time;
+            _airborneThresholdTriggered = false;
+        }
+
+        if (!_airborneThresholdTriggered
+            && Time.time - _airborneStartTime >= _airborneDurationForCommand6)
+        {
+            _airborneThresholdTriggered = true;
+            _pendingAirborneCommand4WeightBonus = Mathf.Max(0f, _airborneCommand4WeightBonus);
+            _pendingAirborneWeightBonus = Mathf.Max(0f, _airborneWeightBonus);
         }
     }
 
@@ -221,8 +253,8 @@ public class BossAttackAI : MonoBehaviour
 
     private void ScheduleNextAttack(float baseTime)
     {
-        var minInterval = Mathf.Max(0.01f, _minAttackInterval);
-        var maxInterval = Mathf.Max(minInterval, _maxAttackInterval);
+        var minInterval = Mathf.Max(0.01f, BossLearningMemory.GetAttackIntervalMin(_minAttackInterval));
+        var maxInterval = Mathf.Max(minInterval, BossLearningMemory.GetAttackIntervalMax(_maxAttackInterval));
         _nextAttackTime = baseTime + UnityEngine.Random.Range(minInterval, maxInterval);
     }
 
@@ -264,9 +296,16 @@ public class BossAttackAI : MonoBehaviour
             );
         }
 
-        if (IsPlayerAirborneLongEnough())
+        if (_pendingAirborneCommand4WeightBonus > 0f)
         {
-            _weights[5] += Mathf.Max(0f, _airborneCommand6WeightBonus);
+            _weights[3] += _pendingAirborneCommand4WeightBonus;
+            _pendingAirborneCommand4WeightBonus = 0f;
+        }
+
+        if (_pendingAirborneWeightBonus > 0f)
+        {
+            _weights[5] += _pendingAirborneWeightBonus;
+            _pendingAirborneWeightBonus = 0f;
         }
 
         ApplyLearningCounters();
@@ -282,27 +321,30 @@ public class BossAttackAI : MonoBehaviour
         _weights[5] = Mathf.Max(0f, command6);
     }
 
+    // 1라운드부터 누적·실시간 프로필(45:55) 기반으로 공격 가중치 보너스를 더함.
     private void ApplyLearningCounters()
     {
         RefreshBehaviorTrackerIfNeeded();
         Array.Clear(_learningBonuses, 0, _learningBonuses.Length);
 
-        var learnedProfile = BossLearningMemory.LearnedProfile;
-        var currentProfile = _behaviorTracker != null ? _behaviorTracker.CurrentRoundProfile : null;
-        var learnedWeight = Mathf.Clamp01(_learnedProfileWeight);
-        var currentWeight = currentProfile == null ? 0f : 1f - learnedWeight;
+        var blendedProfile = BossLearningMemory.GetBlendedLearningProfile(_learnedProfileWeight);
+        var counterStrength = BossLearningMemory.GetCounterStrength();
 
-        var closeMeleeRate = GetBlendedValue(learnedProfile.CloseMeleeRate, currentProfile?.CloseMeleeRate ?? 0f, learnedWeight, currentWeight);
-        var farShootRate = GetBlendedValue(learnedProfile.FarShootRate, currentProfile?.FarShootRate ?? 0f, learnedWeight, currentWeight);
-        var airAttackSuccessRate = GetBlendedValue(learnedProfile.AirAttackSuccessRate, currentProfile?.AirAttackSuccessRate ?? 0f, learnedWeight, currentWeight);
-        var dashAfterHitRate = GetBlendedValue(learnedProfile.DashAfterHitRate, currentProfile?.DashAfterHitRate ?? 0f, learnedWeight, currentWeight);
-        var crouchRate = GetBlendedValue(learnedProfile.CrouchRate, currentProfile?.CrouchRate ?? 0f, learnedWeight, currentWeight);
+        var closeMeleeRate = blendedProfile.CloseMeleeRate;
+        var farShootRate = blendedProfile.FarShootRate;
+        var airAttackSuccessRate = blendedProfile.AirAttackSuccessRate;
+        var dashAfterHitRate = blendedProfile.DashAfterHitRate;
+        var meleeAfterHitRate = blendedProfile.MeleeAfterHitRate;
+        var crouchRate = blendedProfile.CrouchRate;
 
-        AddLearningBonus(4, closeMeleeRate * _closeMeleeCounterBonus);
-        AddLearningBonus(1, closeMeleeRate * _closeMeleeCounterBonus * 0.6f);
+        var closeThreat = closeMeleeRate;
+        var farThreat = farShootRate;
 
-        AddLearningBonus(0, farShootRate * _farShootCounterDashBonus);
-        AddLearningBonus(2, farShootRate * _farShootCounterLaserBonus);
+        AddLearningBonus(4, closeThreat * _closeMeleeCounterBonus);
+        AddLearningBonus(1, closeThreat * _closeMeleeCounterBonus * 0.6f);
+
+        AddLearningBonus(0, farThreat * _farShootCounterDashBonus);
+        AddLearningBonus(2, farThreat * _farShootCounterLaserBonus);
 
         AddLearningBonus(5, airAttackSuccessRate * _airAttackCounterBonus);
         AddLearningBonus(3, airAttackSuccessRate * _airAttackCounterBonus * 0.5f);
@@ -310,11 +352,15 @@ public class BossAttackAI : MonoBehaviour
         AddLearningBonus(0, dashAfterHitRate * _dashAfterHitCounterBonus);
         AddLearningBonus(3, dashAfterHitRate * _dashAfterHitCounterBonus * 0.5f);
 
+        AddLearningBonus(4, meleeAfterHitRate * _meleeAfterHitCounterBonus);
+        AddLearningBonus(5, meleeAfterHitRate * _meleeAfterHitCounterBonus * 0.5f);
+
         AddLearningBonus(1, crouchRate * _crouchCounterJumpBonus);
 
         for (int i = 0; i < _weights.Length; i++)
         {
-            _weights[i] += Mathf.Min(_learningBonuses[i], Mathf.Max(0f, _maxLearningBonusPerCommand));
+            var cappedBonus = Mathf.Min(_learningBonuses[i], Mathf.Max(0f, _maxLearningBonusPerCommand));
+            _weights[i] += cappedBonus * counterStrength;
         }
     }
 
@@ -326,11 +372,6 @@ public class BossAttackAI : MonoBehaviour
         }
 
         _learningBonuses[commandIndex] += Mathf.Max(0f, bonus);
-    }
-
-    private static float GetBlendedValue(float learnedValue, float currentValue, float learnedWeight, float currentWeight)
-    {
-        return learnedValue * learnedWeight + currentValue * currentWeight;
     }
 
     private bool TryStartWeightedCommand()
@@ -445,11 +486,5 @@ public class BossAttackAI : MonoBehaviour
     private float GetHorizontalDistanceToTarget()
     {
         return _target == null ? 0f : Mathf.Abs(_target.position.x - transform.position.x);
-    }
-
-    private bool IsPlayerAirborneLongEnough()
-    {
-        return _airborneStartTime >= 0f
-            && Time.time - _airborneStartTime >= _airborneDurationForCommand6;
     }
 }

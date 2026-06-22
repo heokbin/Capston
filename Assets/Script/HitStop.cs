@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// 짧은 시간 동안 Time.timeScale을 0으로 두어 히트스톱을 재생하는 클래스
+/// 짧은 시간 동안 PauseManager를 통해 히트스톱을 재생하는 클래스
 /// </summary>
 public class HitStop : MonoBehaviour
 {
@@ -9,9 +9,6 @@ public class HitStop : MonoBehaviour
 
     [SerializeField] private float _defaultDuration = 0.07f;
     [SerializeField] private float _killDuration = 0.1f;
-
-    private float _endUnscaledTime = -999f;
-    private float _defaultFixedDeltaTime;
 
     /// <summary>
     /// 씬에 존재하는 HitStop 인스턴스
@@ -27,7 +24,6 @@ public class HitStop : MonoBehaviour
         }
 
         _instance = this;
-        _defaultFixedDeltaTime = Time.fixedDeltaTime;
     }
 
     private void OnDestroy()
@@ -35,15 +31,6 @@ public class HitStop : MonoBehaviour
         if (_instance == this)
         {
             _instance = null;
-            RestoreTime();
-        }
-    }
-
-    private void Update()
-    {
-        if (Time.timeScale <= 0f && Time.unscaledTime >= _endUnscaledTime)
-        {
-            RestoreTime();
         }
     }
 
@@ -71,25 +58,6 @@ public class HitStop : MonoBehaviour
             duration = _defaultDuration;
         }
 
-        if (duration <= 0f)
-        {
-            return;
-        }
-
-        var newEnd = Time.unscaledTime + duration;
-        if (newEnd > _endUnscaledTime)
-        {
-            _endUnscaledTime = newEnd;
-        }
-
-        Time.timeScale = 0f;
-        Time.fixedDeltaTime = 0f;
-    }
-
-    private void RestoreTime()
-    {
-        Time.timeScale = 1f;
-        Time.fixedDeltaTime = _defaultFixedDeltaTime;
-        _endUnscaledTime = -999f;
+        PauseManager.RequestHitStop(duration);
     }
 }

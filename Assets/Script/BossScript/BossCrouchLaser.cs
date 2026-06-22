@@ -2,18 +2,25 @@ using System.Collections;
 using UnityEngine;
 
 /// <summary>
-/// 보스 3번 커맨드: 차징 후 숙여야 피할 수 있는 수평 레이저
+/// 커맨드 3: 웅크리기 회피 레이저. 차징(Charge) → 발사(Fire). 서 있으면 1회 피해, 웅크리면 회피.
+/// BossAttackAI _command3 / 원·중거리 가중치 / 원거리 견제 카운터(레이저)와 연결된다.
 /// </summary>
 public class BossCrouchLaser : MonoBehaviour
 {
     [SerializeField] private KeyCode _commandKey = KeyCode.Alpha3;
+    // _chargeDuration: 값을 늘리면 → 레이저 예고·차징 시간↑(회피 준비 시간↑).
     [SerializeField] private float _chargeDuration = 1.5f;
+    // _fireDuration: 값을 늘리면 → 레이저가 더 오래 유지(지속 압박↑).
     [SerializeField] private float _fireDuration = 3f;
     [SerializeField] private float _commandCooldown = 1f;
+    // _laserWorldY: 값을 올리면 → 레이저 높이↑. 플레이어 히트박스와 맞춰 조정 필요.
     [SerializeField] private float _laserWorldY = 0.15f;
     [SerializeField] private float _laserVisualYOffset = 1f;
+    // _laserLength: 값을 늘리면 → 레이저 사거리·경고 범위↑.
     [SerializeField] private float _laserLength = 40f;
+    // _laserThickness: 값을 늘리면 → 히트 판정 세로 두께↑.
     [SerializeField] private float _laserThickness = 2f;
+    // _damage: 값을 올리면 → 레이저 1회 명중 시 플레이어 피해량↑.
     [SerializeField] private int _damage = 1;
 
     [Header("오디오")]
@@ -126,8 +133,10 @@ public class BossCrouchLaser : MonoBehaviour
         _bossController?.FaceDirection(_fireDirection);
         _state = AttackState.Charge;
         _stateStartTime = Time.time;
-        _stateEndTime = Time.time + _chargeDuration;
+        var chargeDuration = BossLearningMemory.GetCrouchLaserChargeDuration(_chargeDuration);
+        _stateEndTime = Time.time + chargeDuration;
         _hasDamagedThisFire = false;
+        BossLearningMemory.BeginCrouchLaserAttack();
         PositionLaserLine();
         SetVisuals(true, false, true);
         PlayLaserChargeSound();
@@ -193,6 +202,12 @@ public class BossCrouchLaser : MonoBehaviour
             return;
         }
 
+        FinishAttack();
+    }
+
+    private void FinishAttack()
+    {
+        BossLearningMemory.EndCrouchLaserAttack();
         _state = AttackState.Idle;
         _nextCommandTime = Time.time + _commandCooldown;
         StopLaserFireSound();
@@ -303,6 +318,7 @@ public class BossCrouchLaser : MonoBehaviour
         _laserFireSource = null;
     }
 
+    // 웅크리지 않고 레이저 bounds 안에 있으면 1회 피해. _damage·_laserLength·_laserWorldY 조정 시 회피 난이도 변화.
     private void TryDamageStandingPlayer()
     {
         if (_hasDamagedThisFire || _playerHealth == null)
@@ -317,6 +333,10 @@ public class BossCrouchLaser : MonoBehaviour
         }
 
         _hasDamagedThisFire = _playerHealth.TakeDamageFromEnemy(_damage, transform.position);
+        if (_hasDamagedThisFire)
+        {
+            BossLearningMemory.RecordCrouchLaserHit();
+        }
     }
 
     private void PositionLaser()

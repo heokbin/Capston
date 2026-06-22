@@ -128,6 +128,7 @@ public class PlayerMeleeAttack : MonoBehaviour
         _lastAttackTime = Time.time;
         _moveSlowEndTime = Time.time + _moveSlowDurationAfterAttack;
         _shootLockEndTime = Time.time + _shootLockDurationAfterAttack;
+        PlayerBehaviorTracker.Active?.RecordMeleePerformed();
         PlaySwordSound();
 
         var direction = _aimingPoint.AimDirection;
@@ -180,6 +181,7 @@ public class PlayerMeleeAttack : MonoBehaviour
                 }
 
                 enemy.TakeDamage(MeleeDamage);
+                PlayerBehaviorTracker.Active?.RecordBossMeleeHit();
                 PlayBossHitFeedback(enemy, hits[i], direction, hitCenter);
                 hitEnemy = true;
                 Debug.Log($"근접 공격 적중: Enemy ({MeleeDamage})", hits[i].gameObject);

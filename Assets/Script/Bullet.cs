@@ -7,7 +7,7 @@ using UnityEngine;
 [RequireComponent(typeof(Collider2D))]
 public class Bullet : MonoBehaviour
 {
-    private const int BulletDamage = 1;
+    private const int BulletDamage = 2;
 
     private Rigidbody2D _rigid;
     private Transform _owner;
@@ -80,6 +80,7 @@ public class Bullet : MonoBehaviour
         if (enemy != null)
         {
             var killed = enemy.TakeDamage(BulletDamage);
+            PlayerBehaviorTracker.Active?.RecordBossBulletHit();
             if (killed)
             {
                 HitStop.Instance?.TriggerOnKill();

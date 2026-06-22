@@ -2,22 +2,30 @@ using System.Collections;
 using UnityEngine;
 
 /// <summary>
-/// 보스 착지 시 양옆 바닥에서 가시를 솟아오르게 하는 스포너
+/// BossJumpSlam 착지 시 양옆 바닥에서 가시를 솟구치게 하는 보조 스포너.
+/// BossJumpSlam._groundSpikeSpawner에 연결되어 사용된다.
 /// </summary>
 public class BossGroundSpikeSpawner : MonoBehaviour
 {
     [SerializeField] private Sprite _spikeSprite;
+    // _spikesPerSide: 값을 늘리면 → 보스 좌·우 각각 더 많은 가시 생성.
     [SerializeField] private int _spikesPerSide = 3;
+    // _spacing: 값을 늘리면 → 가시 간격·전체 범위↑.
     [SerializeField] private float _spacing = 1.2f;
+    // _lifeTime: 값을 늘리면 → 가시가 바닥에 머무는 시간↑.
     [SerializeField] private float _lifeTime = 1.2f;
+    // _size: 값을 키우면 → 가시 스프라이트 스케일↑.
     [SerializeField] private float _size = 3f;
+    // _spikeY: 값을 올리면 → 가시 최종 Y 위치↑.
     [SerializeField] private float _spikeY = -1.5f;
+    // _riseDuration / _riseDistance: 값을 키우면 → 솟아오르는 연출이 더 크고 느림.
     [SerializeField] private float _riseDuration = 0.18f;
     [SerializeField] private float _riseDistance = 0.7f;
     [SerializeField] private int _sortingOrder = -1;
     [SerializeField] private LayerMask _wallCheckLayer = ~0;
     [SerializeField] private float _wallCheckStartYOffset = 0.15f;
     [SerializeField] private float _wallCheckHeight = 1.1f;
+    // _damage: 값을 올리면 → 한 웨이브당 가시 명중 피해↑. 웨이브당 1회만 적용.
     [SerializeField] private int _damage = 1;
 
     private bool _hasDamagedInCurrentWave;
@@ -31,9 +39,11 @@ public class BossGroundSpikeSpawner : MonoBehaviour
 
         _hasDamagedInCurrentWave = false;
 
+        var spikesPerSide = _spikesPerSide + BossLearningMemory.GetJumpSlamSpikesPerSideBonus();
+
         for (int side = -1; side <= 1; side += 2)
         {
-            for (int i = 1; i <= _spikesPerSide; i++)
+            for (int i = 1; i <= spikesPerSide; i++)
             {
                 var x = transform.position.x + side * _spacing * i;
                 if (IsBlockedByWall(x))
@@ -81,6 +91,7 @@ public class BossGroundSpikeSpawner : MonoBehaviour
         }
 
         _hasDamagedInCurrentWave = true;
+        BossLearningMemory.RecordJumpSlamHit();
         return true;
     }
 
@@ -124,6 +135,9 @@ public class BossGroundSpikeSpawner : MonoBehaviour
     }
 }
 
+/// <summary>
+/// 개별 가시 트리거. BossGroundSpikeSpawner.TryDamagePlayer를 통해 웨이브당 1회 피해.
+/// </summary>
 public class BossGroundSpikeDamage : MonoBehaviour
 {
     private BossGroundSpikeSpawner _spawner;

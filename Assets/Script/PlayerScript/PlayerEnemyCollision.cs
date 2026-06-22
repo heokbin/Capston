@@ -26,6 +26,7 @@ public class PlayerEnemyCollision : MonoBehaviour
     private SpriteRenderer _playerRenderer;
     private Coroutine _invincibleRoutine;
     private PlayerVisualAnimator _visualAnimator;
+    private PlayerJump _playerJump;
     private Rigidbody2D _rigidbody;
     private InputController _input;
     private float _baseGravityScale = 1f;
@@ -60,6 +61,7 @@ public class PlayerEnemyCollision : MonoBehaviour
         _currentHp = _maxHp;
         _playerColliders = GetComponentsInChildren<Collider2D>();
         _visualAnimator = GetComponent<PlayerVisualAnimator>();
+        _playerJump = GetComponent<PlayerJump>();
         _rigidbody = GetComponent<Rigidbody2D>();
         _input = GetComponent<InputController>();
         if (_rigidbody != null)
@@ -113,7 +115,12 @@ public class PlayerEnemyCollision : MonoBehaviour
             return;
         }
 
-        TakeDamageFromEnemy(_damagePerHit, other.bounds.center);
+        if (!TakeDamageFromEnemy(_damagePerHit, other.bounds.center))
+        {
+            return;
+        }
+
+        BossLearningMemory.RecordBossBodyContactHit();
     }
 
     /// <summary>
@@ -189,8 +196,18 @@ public class PlayerEnemyCollision : MonoBehaviour
 
         var velocity = _rigidbody.linearVelocity;
         velocity.x = _hitKnockbackVelocity.x;
-        velocity.y = Mathf.Max(velocity.y, _hitKnockbackVelocity.y);
+
+        if (_playerJump != null && _playerJump.IsGrounded)
+        {
+            velocity.y = _hitKnockbackVelocity.y;
+        }
+        else
+        {
+            velocity.y = velocity.y < 0f ? _hitKnockbackVelocity.y : Mathf.Max(velocity.y, _hitKnockbackVelocity.y);
+        }
+
         _rigidbody.linearVelocity = velocity;
+        _playerJump?.ResolveGroundPenetration();
     }
 
     private float GetKnockbackDirectionX(Vector2? sourcePosition)
@@ -248,6 +265,14 @@ public class PlayerEnemyCollision : MonoBehaviour
         _isInvincible = false;
         SetRenderersEnabled(true);
         SetEnemyCollisionIgnored(true);
+
+        var playerCrouch = GetComponent<PlayerCrouch>();
+        if (playerCrouch != null)
+        {
+            playerCrouch.ForceStandCollider();
+        }
+
+        _playerJump?.ResolveGroundPenetration();
         StopPlayerMotion();
         DisablePlayerControlScripts();
         _visualAnimator?.PlayDeathAnimation();
@@ -263,8 +288,9 @@ public class PlayerEnemyCollision : MonoBehaviour
 
         _rigidbody.linearVelocity = Vector2.zero;
         _rigidbody.angularVelocity = 0f;
-        _rigidbody.gravityScale = _baseGravityScale;
-        _rigidbody.constraints = RigidbodyConstraints2D.FreezeRotation;
+        _rigidbody.gravityScale = 0f;
+        _rigidbody.constraints = RigidbodyConstraints2D.FreezeAll;
+        _rigidbody.bodyType = RigidbodyType2D.Kinematic;
     }
 
     private void DisablePlayerControlScripts()

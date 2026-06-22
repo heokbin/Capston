@@ -6,8 +6,8 @@ using UnityEngine;
 public class PlayerShoot : MonoBehaviour
 {
     [SerializeField] private AimingPoint _aimingPoint;
-    [SerializeField] private int _pelletCount = 10;
-    [SerializeField] private float _spreadAngle = 28f;
+    [SerializeField] private int _pelletCount = 5;
+    [SerializeField] private float _spreadAngle = 38f;
     [SerializeField] private float _fireCooldown = 3f;
     [SerializeField] private float _maxRange = 8f;
     [SerializeField] private float _bulletSpeed = 14f;
@@ -151,7 +151,7 @@ public class PlayerShoot : MonoBehaviour
     }
 
     /// <summary>
-    /// 사격 입력 처리 (1회 입력 = 산탄 10발)
+    /// 사격 입력 처리 (1회 입력 = 산탄 5발)
     /// </summary>
     private void HandleShoot()
     {
@@ -167,6 +167,7 @@ public class PlayerShoot : MonoBehaviour
 
         _lastFireTime = Time.time;
         _reloadSoundPlayed = false;
+        PlayerBehaviorTracker.Active?.RecordShootPerformed();
         PlayOneShot(_shootClip, _shootVolume, _shootClipStartTime);
 
         var baseDirection = _aimingPoint.AimDirection;

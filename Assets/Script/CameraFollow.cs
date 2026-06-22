@@ -41,6 +41,11 @@ public class CameraFollow : MonoBehaviour
     private float _shakeStartTime = -999f;
     private float _shakeDuration;
     private float _shakeMagnitude;
+    private int _boundsRetryCount;
+    private int _lastScreenWidth;
+    private int _lastScreenHeight;
+
+    private const int MaxBoundsRetryCount = 10;
 
     private void Awake()
     {
@@ -75,23 +80,13 @@ public class CameraFollow : MonoBehaviour
     private void Start()
     {
         RecalculateBounds();
+        CacheScreenSize();
 
         if (_target != null)
         {
             _input = _target.GetComponent<InputController>();
             SnapToTargetImmediate();
         }
-    }
-
-    /// <summary>
-    /// 시작 시 플레이어 위치에 맞춰 카메라를 즉시 정렬하는 함수
-    /// </summary>
-    private void SnapToTargetImmediate()
-    {
-        var pos = _target.position + _offset;
-        pos = ApplyBounds(pos);
-        transform.position = pos;
-        _velocity = Vector3.zero;
     }
 
     private void LateUpdate()
@@ -101,7 +96,15 @@ public class CameraFollow : MonoBehaviour
             return;
         }
 
+        TryRefreshBounds();
+
         var basePosition = transform.position - _shakeOffset;
+        if (!IsValidPosition(basePosition))
+        {
+            basePosition = GetFallbackPosition();
+            _velocity = Vector3.zero;
+        }
+
         _shakeOffset = Vector3.zero;
 
         var desiredPos = CalculateDesiredPosition(basePosition);
@@ -118,11 +121,84 @@ public class CameraFollow : MonoBehaviour
             : basePosition.y;
         currentPos.z = desiredPos.z;
 
+        if (!IsValidPosition(currentPos))
+        {
+            currentPos = GetFallbackPosition();
+            _velocity = Vector3.zero;
+        }
+
         _shakeOffset = GetShakeOffset();
         var finalPosition = currentPos + _shakeOffset;
         finalPosition = ApplyBounds(finalPosition);
-        _shakeOffset = finalPosition - currentPos;
+
+        if (!IsValidPosition(finalPosition))
+        {
+            finalPosition = ApplyBounds(GetFallbackPosition());
+            _shakeOffset = Vector3.zero;
+        }
+        else
+        {
+            _shakeOffset = finalPosition - currentPos;
+        }
+
         transform.position = finalPosition;
+    }
+
+    private void TryRefreshBounds()
+    {
+        if (HasScreenSizeChanged())
+        {
+            RecalculateBounds();
+            CacheScreenSize();
+            return;
+        }
+
+        if (_hasBounds || _boundsRetryCount >= MaxBoundsRetryCount)
+        {
+            return;
+        }
+
+        _boundsRetryCount++;
+        RecalculateBounds();
+    }
+
+    private bool HasScreenSizeChanged()
+    {
+        return _lastScreenWidth != Screen.width || _lastScreenHeight != Screen.height;
+    }
+
+    private void CacheScreenSize()
+    {
+        _lastScreenWidth = Screen.width;
+        _lastScreenHeight = Screen.height;
+    }
+
+    private Vector3 GetFallbackPosition()
+    {
+        if (_target == null)
+        {
+            return new Vector3(0f, 0f, _offset.z);
+        }
+
+        return ApplyBounds(_target.position + _offset);
+    }
+
+    private static bool IsValidPosition(Vector3 position)
+    {
+        return float.IsFinite(position.x)
+            && float.IsFinite(position.y)
+            && float.IsFinite(position.z);
+    }
+
+    /// <summary>
+    /// 시작 시 플레이어 위치에 맞춰 카메라를 즉시 정렬하는 함수
+    /// </summary>
+    private void SnapToTargetImmediate()
+    {
+        var pos = _target.position + _offset;
+        pos = ApplyBounds(pos);
+        transform.position = pos;
+        _velocity = Vector3.zero;
     }
 
     public void Shake()
@@ -134,7 +210,14 @@ public class CameraFollow : MonoBehaviour
     {
         _shakeDuration = Mathf.Max(0.001f, duration);
         _shakeMagnitude = Mathf.Max(0f, magnitude);
-        _shakeStartTime = Time.time;
+        _shakeStartTime = Time.unscaledTime;
+    }
+
+    public void StopShake()
+    {
+        _shakeMagnitude = 0f;
+        _shakeStartTime = -999f;
+        _shakeOffset = Vector3.zero;
     }
 
     /// <summary>
@@ -184,12 +267,17 @@ public class CameraFollow : MonoBehaviour
 
     private Vector3 GetShakeOffset()
     {
-        if (_shakeMagnitude <= 0f || Time.time >= _shakeStartTime + _shakeDuration)
+        if (PauseManager.ShouldSuppressCameraShake)
         {
             return Vector3.zero;
         }
 
-        var progress = Mathf.Clamp01((Time.time - _shakeStartTime) / _shakeDuration);
+        if (_shakeMagnitude <= 0f || Time.unscaledTime >= _shakeStartTime + _shakeDuration)
+        {
+            return Vector3.zero;
+        }
+
+        var progress = Mathf.Clamp01((Time.unscaledTime - _shakeStartTime) / _shakeDuration);
         var strength = (1f - progress) * _shakeMagnitude;
         var randomOffset = Random.insideUnitCircle * strength;
         return new Vector3(randomOffset.x, randomOffset.y, 0f);
@@ -213,7 +301,7 @@ public class CameraFollow : MonoBehaviour
     /// </summary>
     private Vector3 ApplyBounds(Vector3 position)
     {
-        if (!_hasBounds)
+        if (!_hasBounds || !AreBoundsValid())
         {
             return position;
         }
@@ -226,6 +314,16 @@ public class CameraFollow : MonoBehaviour
         }
 
         return position;
+    }
+
+    private bool AreBoundsValid()
+    {
+        return float.IsFinite(_minX)
+            && float.IsFinite(_maxX)
+            && float.IsFinite(_minY)
+            && float.IsFinite(_maxY)
+            && _minX <= _maxX
+            && _minY <= _maxY;
     }
 
     /// <summary>
@@ -270,6 +368,12 @@ public class CameraFollow : MonoBehaviour
         var halfHeight = _camera.orthographicSize;
         var halfWidth = halfHeight * _camera.aspect;
 
+        if (!float.IsFinite(halfHeight) || !float.IsFinite(halfWidth) || halfHeight <= 0f)
+        {
+            _hasBounds = false;
+            return;
+        }
+
         _minX = bounds.min.x + halfWidth - _leftBoundsPadding;
         _maxX = bounds.max.x - halfWidth;
         _minY = bounds.min.y + halfHeight;
@@ -289,7 +393,7 @@ public class CameraFollow : MonoBehaviour
             _maxY = centerY;
         }
 
-        _hasBounds = true;
+        _hasBounds = AreBoundsValid();
     }
 
     /// <summary>
@@ -326,6 +430,7 @@ public class CameraFollow : MonoBehaviour
     {
         bounds = default;
 
+        tilemap.CompressBounds();
         var cellBounds = tilemap.cellBounds;
         var initialized = false;
         var min = Vector3Int.zero;

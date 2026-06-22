@@ -29,8 +29,11 @@ public class Enemy : MonoBehaviour
 
     private Rigidbody2D _rigid;
     private SpriteRenderer _spriteRenderer;
+    private int _baseMaxHealth;
+    private int _effectiveMaxHealth;
     private int _currentHealth;
     private Image _healthFillImage;
+    private Text _maxHealthText;
     private Color _hitFlashOriginalColor;
     private float _hitFeedbackEndUnscaledTime = -999f;
     private bool _isHitFeedbackActive;
@@ -40,7 +43,10 @@ public class Enemy : MonoBehaviour
     private Color _deathStartColor;
 
     public bool IsDead => _isDead;
-    public float HealthRatio => _maxHealth <= 0 ? 0f : _currentHealth / (float)_maxHealth;
+    public int BaseMaxHealth => _baseMaxHealth;
+    public int MaxHealth => _effectiveMaxHealth;
+    public int CurrentHealth => _currentHealth;
+    public float HealthRatio => _effectiveMaxHealth <= 0 ? 0f : _currentHealth / (float)_effectiveMaxHealth;
 
     private void Awake()
     {
@@ -58,7 +64,9 @@ public class Enemy : MonoBehaviour
         _rigid.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         _rigid.constraints = RigidbodyConstraints2D.FreezeRotation;
 
-        _currentHealth = _maxHealth;
+        _baseMaxHealth = _maxHealth;
+        _effectiveMaxHealth = BossLearningMemory.GetEffectiveBossMaxHealth(_baseMaxHealth);
+        _currentHealth = _effectiveMaxHealth;
         ApplySizeAndVisual();
         CreateHealthBar();
         UpdateHealthBar();
@@ -401,6 +409,29 @@ public class Enemy : MonoBehaviour
         fillRect.anchorMax = Vector2.one;
         fillRect.offsetMin = new Vector2(3f, 3f);
         fillRect.offsetMax = new Vector2(-3f, -3f);
+
+        _maxHealthText = CreateBarText("BossHealthMaxText", canvasObject.transform);
+        var textRect = _maxHealthText.rectTransform;
+        textRect.anchorMin = new Vector2(0.5f, 1f);
+        textRect.anchorMax = new Vector2(0.5f, 1f);
+        textRect.pivot = new Vector2(0f, 1f);
+        textRect.anchoredPosition = new Vector2(268f, -28f);
+        textRect.sizeDelta = new Vector2(96f, 28f);
+    }
+
+    private static Text CreateBarText(string objectName, Transform parent)
+    {
+        var textObject = new GameObject(objectName);
+        textObject.transform.SetParent(parent, false);
+
+        var text = textObject.AddComponent<Text>();
+        text.font = GameUIFont.Bold;
+        text.fontSize = 22;
+        text.fontStyle = FontStyle.Normal;
+        text.color = Color.white;
+        text.alignment = TextAnchor.MiddleLeft;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        return text;
     }
 
     private static Image CreateBarImage(string objectName, Transform parent, Color color)
@@ -421,7 +452,12 @@ public class Enemy : MonoBehaviour
             return;
         }
 
-        _healthFillImage.fillAmount = _maxHealth <= 0 ? 0f : _currentHealth / (float)_maxHealth;
+        _healthFillImage.fillAmount = _effectiveMaxHealth <= 0 ? 0f : _currentHealth / (float)_effectiveMaxHealth;
+
+        if (_maxHealthText != null)
+        {
+            _maxHealthText.text = _effectiveMaxHealth.ToString();
+        }
     }
 
     private static Sprite GetSquareSprite()
